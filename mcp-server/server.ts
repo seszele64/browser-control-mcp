@@ -1358,6 +1358,230 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 10: Bookmark Management Tools (5 tools) ============
+
+mcpServer.tool(
+  "create-bookmark",
+  "Create a new bookmark in the browser. Requires URL and title. Optionally specify a parent folder ID.",
+  {
+    url: z.string().describe("URL of the bookmark"),
+    title: z.string().describe("Title of the bookmark"),
+    parentId: z.string().optional().describe("ID of the parent folder (omit for root)"),
+  },
+  async ({ url, title, parentId }) => {
+    try {
+      const result = await browserApi.createBookmark(url, title, parentId);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Created bookmark: "${result.bookmark.title}"\nURL: ${result.bookmark.url}\nID: ${result.bookmark.id}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "get-bookmarks",
+  "Get bookmarks by ID or retrieve the full bookmark tree. Omit ID to get all bookmarks.",
+  {
+    id: z.string().optional().describe("Bookmark ID to retrieve (omit for full tree)"),
+  },
+  async ({ id }) => {
+    try {
+      const result = await browserApi.getBookmarks(id);
+      
+      // Flatten the tree for display if it's the full tree
+      const flattenBookmarks = (nodes: any[], depth = 0): string[] => {
+        const results: string[] = [];
+        for (const node of nodes) {
+          const indent = "  ".repeat(depth);
+          if (node.type === "folder") {
+            results.push(`${indent}📁 ${node.title} (ID: ${node.id})`);
+            if (node.children) {
+              results.push(...flattenBookmarks(node.children, depth + 1));
+            }
+          } else {
+            results.push(`${indent}🔖 ${node.title}\n${indent}   URL: ${node.url}`);
+          }
+        }
+        return results;
+      };
+
+      if (result.bookmarks.length === 0) {
+        return {
+          content: [{ type: "text", text: "No bookmarks found" }],
+        };
+      }
+
+      // Check if it's the full tree (first node is the root)
+      const isFullTree = result.bookmarks.length > 0 && !id;
+      
+      let bookmarkTexts: string[];
+      if (isFullTree) {
+        bookmarkTexts = flattenBookmarks(result.bookmarks);
+      } else {
+        bookmarkTexts = result.bookmarks.map(b => 
+          b.type === "folder" 
+            ? `📁 ${b.title} (ID: ${b.id})`
+            : `🔖 ${b.title}\n   URL: ${b.url}\n   ID: ${b.id}`
+        );
+      }
+
+      return {
+        content: [
+          { type: "text", text: isFullTree ? "Full Bookmark Tree:" : "Bookmarks:" },
+          ...bookmarkTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "search-bookmarks",
+  "Search bookmarks by query string. Matches against bookmark titles and URLs.",
+  {
+    query: z.string().describe("Search query string"),
+  },
+  async ({ query }) => {
+    try {
+      const result = await browserApi.searchBookmarks(query);
+      
+      if (result.results.length === 0) {
+        return {
+          content: [
+            { type: "text", text: `No bookmarks found matching "${query}"` },
+          ],
+        };
+      }
+
+      const resultTexts = result.results.map(b => 
+        b.type === "folder"
+          ? `📁 ${b.title} (ID: ${b.id})`
+          : `🔖 ${b.title}\n   URL: ${b.url}\n   ID: ${b.id}`
+      );
+
+      return {
+        content: [
+          { type: "text", text: `Found ${result.results.length} bookmark(s) matching "${query}":` },
+          ...resultTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "update-bookmark",
+  "Update bookmark properties. At least one of title or URL is required.",
+  {
+    id: z.string().describe("ID of the bookmark to update"),
+    title: z.string().optional().describe("New title for the bookmark"),
+    url: z.string().optional().describe("New URL for the bookmark"),
+  },
+  async ({ id, title, url }) => {
+    try {
+      if (title === undefined && url === undefined) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "Error: At least one of 'title' or 'url' is required",
+              isError: true,
+            },
+          ],
+        };
+      }
+
+      const result = await browserApi.updateBookmark(id, title, url);
+      
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Updated bookmark ${result.id}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "delete-bookmark",
+  "Delete a bookmark or folder. If deleting a folder, all children will also be deleted.",
+  {
+    id: z.string().describe("ID of the bookmark or folder to delete"),
+  },
+  async ({ id }) => {
+    try {
+      const result = await browserApi.deleteBookmark(id);
+      
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Deleted bookmark ${result.id}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);

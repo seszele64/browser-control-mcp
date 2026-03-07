@@ -285,6 +285,41 @@ export class MessageHandler {
           req.storageArea
         );
         break;
+      // Bookmark Commands
+      case "create-bookmark":
+        await this.createBookmark(
+          req.correlationId,
+          req.url,
+          req.title,
+          req.parentId
+        );
+        break;
+      case "get-bookmarks":
+        await this.getBookmarks(
+          req.correlationId,
+          req.id
+        );
+        break;
+      case "search-bookmarks":
+        await this.searchBookmarks(
+          req.correlationId,
+          req.query
+        );
+        break;
+      case "update-bookmark":
+        await this.updateBookmark(
+          req.correlationId,
+          req.id,
+          req.title,
+          req.url
+        );
+        break;
+      case "delete-bookmark":
+        await this.deleteBookmark(
+          req.correlationId,
+          req.id
+        );
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -2580,6 +2615,191 @@ export class MessageHandler {
       correlationId,
       keys: Object.keys(data),
       storageArea: effectiveStorageArea,
+    });
+  }
+
+  // ============================================
+  // Bookmark Management Implementation
+  // ============================================
+
+  private async createBookmark(
+    correlationId: string,
+    url: string,
+    title: string,
+    parentId?: string
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for creating a bookmark");
+    }
+
+    // Validate title
+    if (!title || typeof title !== "string") {
+      throw new Error("Title is required for creating a bookmark");
+    }
+
+    // Create the bookmark
+    const bookmark = await browser.bookmarks.create({
+      title,
+      url,
+      parentId,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "bookmark-created",
+      correlationId,
+      bookmark: {
+        id: bookmark.id,
+        title: bookmark.title,
+        url: bookmark.url,
+        parentId: bookmark.parentId,
+        index: bookmark.index,
+        dateAdded: bookmark.dateAdded,
+        type: bookmark.type,
+      },
+    });
+  }
+
+  private async getBookmarks(
+    correlationId: string,
+    id?: string
+  ): Promise<void> {
+    let bookmarks: browser.bookmarks.BookmarkTreeNode[];
+
+    if (id) {
+      // Get specific bookmark by ID
+      const result = await browser.bookmarks.get(id);
+      bookmarks = result;
+    } else {
+      // Get the full bookmark tree
+      bookmarks = await browser.bookmarks.getTree();
+    }
+
+    // Convert to our BookmarkNode format
+    const convertToBookmarkNode = (node: browser.bookmarks.BookmarkTreeNode) => {
+      const bookmarkNode: any = {
+        id: node.id,
+        title: node.title,
+        url: node.url,
+        parentId: node.parentId,
+        index: node.index,
+        dateAdded: node.dateAdded,
+        type: node.type,
+      };
+
+      // Recursively convert children if present
+      if (node.children && node.children.length > 0) {
+        bookmarkNode.children = node.children.map(convertToBookmarkNode);
+      }
+
+      return bookmarkNode;
+    };
+
+    const bookmarkNodes = bookmarks.map(convertToBookmarkNode);
+
+    await this.client.sendResourceToServer({
+      resource: "bookmarks-retrieved",
+      correlationId,
+      bookmarks: bookmarkNodes,
+    });
+  }
+
+  private async searchBookmarks(
+    correlationId: string,
+    query: string
+  ): Promise<void> {
+    // Validate query
+    if (!query || typeof query !== "string") {
+      throw new Error("Query is required for searching bookmarks");
+    }
+
+    // Search bookmarks
+    const results = await browser.bookmarks.search(query);
+
+    // Convert to our BookmarkNode format
+    const bookmarkNodes = results.map((node) => ({
+      id: node.id,
+      title: node.title,
+      url: node.url,
+      parentId: node.parentId,
+      index: node.index,
+      dateAdded: node.dateAdded,
+      type: node.type,
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "bookmarks-search-results",
+      correlationId,
+      query,
+      results: bookmarkNodes,
+    });
+  }
+
+  private async updateBookmark(
+    correlationId: string,
+    id: string,
+    title?: string,
+    url?: string
+  ): Promise<void> {
+    // Validate id
+    if (!id || typeof id !== "string") {
+      throw new Error("Bookmark ID is required for updating");
+    }
+
+    // At least one of title or url must be provided
+    if (title === undefined && url === undefined) {
+      throw new Error("At least one of 'title' or 'url' is required for updating a bookmark");
+    }
+
+    // Build update properties
+    const updateProperties: browser.bookmarks.UpdateProperties = {};
+    if (title !== undefined) {
+      updateProperties.title = title;
+    }
+    if (url !== undefined) {
+      updateProperties.url = url;
+    }
+
+    // Update the bookmark
+    await browser.bookmarks.update(id, updateProperties);
+
+    await this.client.sendResourceToServer({
+      resource: "bookmark-updated",
+      correlationId,
+      id,
+    });
+  }
+
+  private async deleteBookmark(
+    correlationId: string,
+    id: string
+  ): Promise<void> {
+    // Validate id
+    if (!id || typeof id !== "string") {
+      throw new Error("Bookmark ID is required for deleting");
+    }
+
+    // First, check if it's a folder (has children) or a bookmark
+    const nodes = await browser.bookmarks.get(id);
+    
+    if (nodes.length === 0) {
+      throw new Error(`Bookmark with ID "${id}" not found`);
+    }
+
+    const node = nodes[0];
+
+    // If it's a folder, we need to use removeTree to delete all children
+    // Otherwise, just use remove for individual bookmarks
+    if (node.type === "folder") {
+      await browser.bookmarks.removeTree(id);
+    } else {
+      await browser.bookmarks.remove(id);
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "bookmark-deleted",
+      correlationId,
+      id,
     });
   }
 }

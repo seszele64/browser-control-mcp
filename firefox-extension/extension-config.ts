@@ -257,6 +257,32 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "set-storage-data",
     name: "Set Storage Data",
     description: "Set data in the browser extension storage"
+  },
+  // Bookmark Management Tools
+  {
+    id: "create-bookmark",
+    name: "Create Bookmark",
+    description: "Create a new bookmark in the browser"
+  },
+  {
+    id: "get-bookmarks",
+    name: "Get Bookmarks",
+    description: "Get bookmarks by ID or retrieve the full bookmark tree"
+  },
+  {
+    id: "search-bookmarks",
+    name: "Search Bookmarks",
+    description: "Search bookmarks by query string (matches title/URL)"
+  },
+  {
+    id: "update-bookmark",
+    name: "Update Bookmark",
+    description: "Update bookmark properties (title, URL)"
+  },
+  {
+    id: "delete-bookmark",
+    name: "Delete Bookmark",
+    description: "Delete a bookmark or folder (with children)"
   }
 ];
 
@@ -318,6 +344,12 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   // Storage & Data Commands
   "get-storage-data": "get-storage-data",
   "set-storage-data": "set-storage-data",
+  // Bookmark Commands
+  "create-bookmark": "create-bookmark",
+  "get-bookmarks": "get-bookmarks",
+  "search-bookmarks": "search-bookmarks",
+  "update-bookmark": "update-bookmark",
+  "delete-bookmark": "delete-bookmark",
 };
 
 // Storage schema for tool settings

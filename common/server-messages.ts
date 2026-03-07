@@ -326,6 +326,37 @@ export interface SetStorageDataServerMessage extends ServerMessageBase {
   storageArea?: "local" | "sync" | "session";
 }
 
+// ============ Phase 10: Bookmarks Command Types ============
+
+export interface CreateBookmarkServerMessage extends ServerMessageBase {
+  cmd: "create-bookmark";
+  url: string;
+  title: string;
+  parentId?: string;
+}
+
+export interface GetBookmarksServerMessage extends ServerMessageBase {
+  cmd: "get-bookmarks";
+  id?: string;
+}
+
+export interface SearchBookmarksServerMessage extends ServerMessageBase {
+  cmd: "search-bookmarks";
+  query: string;
+}
+
+export interface UpdateBookmarkServerMessage extends ServerMessageBase {
+  cmd: "update-bookmark";
+  id: string;
+  title?: string;
+  url?: string;
+}
+
+export interface DeleteBookmarkServerMessage extends ServerMessageBase {
+  cmd: "delete-bookmark";
+  id: string;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -380,6 +411,12 @@ export type ServerMessage =
   | CancelScheduledTaskServerMessage
   // Storage & Data
   | GetStorageDataServerMessage
-  | SetStorageDataServerMessage;
+  | SetStorageDataServerMessage
+  // Bookmarks
+  | CreateBookmarkServerMessage
+  | GetBookmarksServerMessage
+  | SearchBookmarksServerMessage
+  | UpdateBookmarkServerMessage
+  | DeleteBookmarkServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

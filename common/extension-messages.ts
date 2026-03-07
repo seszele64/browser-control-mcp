@@ -337,6 +337,45 @@ export interface StorageDataSetExtensionMessage extends ExtensionMessageBase {
   storageArea: string;
 }
 
+// ============ Phase 10: Bookmarks Extension Messages ============
+
+export interface BookmarkNode {
+  id: string;
+  title: string;
+  url?: string;
+  parentId?: string;
+  index?: number;
+  dateAdded?: number;
+  type?: "bookmark" | "folder";
+  children?: BookmarkNode[];
+}
+
+export interface BookmarkCreatedExtensionMessage extends ExtensionMessageBase {
+  resource: "bookmark-created";
+  bookmark: BookmarkNode;
+}
+
+export interface BookmarksRetrievedExtensionMessage extends ExtensionMessageBase {
+  resource: "bookmarks-retrieved";
+  bookmarks: BookmarkNode[];
+}
+
+export interface BookmarksSearchResultsExtensionMessage extends ExtensionMessageBase {
+  resource: "bookmarks-search-results";
+  query: string;
+  results: BookmarkNode[];
+}
+
+export interface BookmarkUpdatedExtensionMessage extends ExtensionMessageBase {
+  resource: "bookmark-updated";
+  id: string;
+}
+
+export interface BookmarkDeletedExtensionMessage extends ExtensionMessageBase {
+  resource: "bookmark-deleted";
+  id: string;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -389,7 +428,13 @@ export type ExtensionMessage =
   | ScheduledTaskCancelledExtensionMessage
   // Storage & Data
   | StorageDataRetrievedExtensionMessage
-  | StorageDataSetExtensionMessage;
+  | StorageDataSetExtensionMessage
+  // Bookmarks
+  | BookmarkCreatedExtensionMessage
+  | BookmarksRetrievedExtensionMessage
+  | BookmarksSearchResultsExtensionMessage
+  | BookmarkUpdatedExtensionMessage
+  | BookmarkDeletedExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

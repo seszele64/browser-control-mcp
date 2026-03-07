@@ -93,13 +93,13 @@
 
 ## 10. Priority 9: Bookmarks (5 tools)
 
-- [ ] 10.1 Implement create-bookmark command in extension
-- [ ] 10.2 Implement get-bookmarks command in extension
-- [ ] 10.3 Implement search-bookmarks command in extension
-- [ ] 10.4 Implement update-bookmark command in extension
-- [ ] 10.5 Implement delete-bookmark command in extension
-- [ ] 10.6 Add Zod schemas for all 5 bookmark tools in mcp-server/server.ts
-- [ ] 10.7 Add command dispatch for bookmark commands in mcp-server/browser-api.ts
+- [x] 10.1 Implement create-bookmark command in extension
+- [x] 10.2 Implement get-bookmarks command in extension
+- [x] 10.3 Implement search-bookmarks command in extension
+- [x] 10.4 Implement update-bookmark command in extension
+- [x] 10.5 Implement delete-bookmark command in extension
+- [x] 10.6 Add Zod schemas for all 5 bookmark tools in mcp-server/server.ts
+- [x] 10.7 Add command dispatch for bookmark commands in mcp-server/browser-api.ts
 
 ## 11. Priority 10: Downloads (4 tools)
 

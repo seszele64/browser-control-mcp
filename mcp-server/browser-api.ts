@@ -9,6 +9,7 @@ import type {
   ExtensionError,
   BrowserWindow,
   NetworkLog,
+  BookmarkNode,
 } from "@browser-control-mcp/common";
 import { isPortInUse } from "./util";
 import * as crypto from "crypto";
@@ -681,6 +682,65 @@ export class BrowserAPI {
     });
     const message = await this.waitForResponse(correlationId, "storage-data-set");
     return { keys: message.keys, storageArea: message.storageArea };
+  }
+
+  // ============ Phase 10: Bookmarks ============
+
+  async createBookmark(
+    url: string,
+    title: string,
+    parentId?: string
+  ): Promise<{ bookmark: BookmarkNode }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "create-bookmark",
+      url,
+      title,
+      parentId,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmark-created");
+    return { bookmark: message.bookmark };
+  }
+
+  async getBookmarks(id?: string): Promise<{ bookmarks: BookmarkNode[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-bookmarks",
+      id,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmarks-retrieved");
+    return { bookmarks: message.bookmarks };
+  }
+
+  async searchBookmarks(query: string): Promise<{ query: string; results: BookmarkNode[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "search-bookmarks",
+      query,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmarks-search-results");
+    return { query: message.query, results: message.results };
+  }
+
+  async updateBookmark(
+    id: string,
+    title?: string,
+    url?: string
+  ): Promise<{ id: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "update-bookmark",
+      id,
+      title,
+      url,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmark-updated");
+    return { id: message.id };
+  }
+
+  async deleteBookmark(id: string): Promise<{ id: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "delete-bookmark",
+      id,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmark-deleted");
+    return { id: message.id };
   }
 
   private createSignature(payload: string): string {

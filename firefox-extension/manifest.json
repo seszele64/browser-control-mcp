@@ -14,7 +14,8 @@
         "ml",
         "webRequest",
         "webRequestBlocking",
-        "alarms"
+        "alarms",
+        "bookmarks"
     ],
     "optional_permissions": [
         "*://*/*",
