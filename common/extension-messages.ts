@@ -445,6 +445,79 @@ export interface CookieDeletedExtensionMessage extends ExtensionMessageBase {
   success: boolean;
 }
 
+// ============ Phase 13: Content Extraction Messages ============
+
+export interface TableData {
+  headers: string[];
+  rows: string[][];
+  caption?: string;
+}
+
+export interface FormField {
+  name: string;
+  type: string;
+  value?: string;
+  label?: string;
+  required?: boolean;
+  options?: Array<{ value: string; label: string }>;
+}
+
+export interface FormData {
+  action?: string;
+  method?: string;
+  fields: FormField[];
+}
+
+export interface LinkData {
+  href: string;
+  text: string;
+  title?: string;
+  isExternal?: boolean;
+}
+
+export interface ImageData {
+  src: string;
+  alt?: string;
+  width?: number;
+  height?: number;
+  title?: string;
+}
+
+export interface StructuredData {
+  type: "json-ld" | "microdata";
+  data: unknown;
+}
+
+export interface TablesExtractedExtensionMessage extends ExtensionMessageBase {
+  resource: "tables-extracted";
+  tabId: number;
+  tables: TableData[];
+}
+
+export interface FormsExtractedExtensionMessage extends ExtensionMessageBase {
+  resource: "forms-extracted";
+  tabId: number;
+  forms: FormData[];
+}
+
+export interface LinksExtractedExtensionMessage extends ExtensionMessageBase {
+  resource: "links-extracted";
+  tabId: number;
+  links: LinkData[];
+}
+
+export interface ImagesExtractedExtensionMessage extends ExtensionMessageBase {
+  resource: "images-extracted";
+  tabId: number;
+  images: ImageData[];
+}
+
+export interface StructuredDataExtractedExtensionMessage extends ExtensionMessageBase {
+  resource: "structured-data-extracted";
+  tabId: number;
+  data: StructuredData[];
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -512,7 +585,13 @@ export type ExtensionMessage =
   // Cookies
   | CookiesRetrievedExtensionMessage
   | CookieSetExtensionMessage
-  | CookieDeletedExtensionMessage;
+  | CookieDeletedExtensionMessage
+  // Content Extraction
+  | TablesExtractedExtensionMessage
+  | FormsExtractedExtensionMessage
+  | LinksExtractedExtensionMessage
+  | ImagesExtractedExtensionMessage
+  | StructuredDataExtractedExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

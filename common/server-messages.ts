@@ -415,6 +415,37 @@ export interface DeleteCookieServerMessage extends ServerMessageBase {
   name: string;
 }
 
+// ============ Phase 13: Content Extraction Command Types ============
+
+export interface ExtractTablesServerMessage extends ServerMessageBase {
+  cmd: "extract-tables";
+  tabId: number;
+  selector?: string;
+}
+
+export interface ExtractFormsServerMessage extends ServerMessageBase {
+  cmd: "extract-forms";
+  tabId: number;
+  selector?: string;
+}
+
+export interface ExtractLinksServerMessage extends ServerMessageBase {
+  cmd: "extract-links";
+  tabId: number;
+  selector?: string;
+}
+
+export interface ExtractImagesServerMessage extends ServerMessageBase {
+  cmd: "extract-images";
+  tabId: number;
+  selector?: string;
+}
+
+export interface ExtractStructuredDataServerMessage extends ServerMessageBase {
+  cmd: "extract-structured-data";
+  tabId: number;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -484,6 +515,12 @@ export type ServerMessage =
   // Cookies
   | GetCookiesServerMessage
   | SetCookieServerMessage
-  | DeleteCookieServerMessage;
+  | DeleteCookieServerMessage
+  // Content Extraction
+  | ExtractTablesServerMessage
+  | ExtractFormsServerMessage
+  | ExtractLinksServerMessage
+  | ExtractImagesServerMessage
+  | ExtractStructuredDataServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

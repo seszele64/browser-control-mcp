@@ -1852,6 +1852,242 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 13: Content Extraction Tools (5 tools) ============
+
+mcpServer.tool(
+  "extract-tables",
+  "Extract table data from web pages including headers, rows, and optional captions. Use optional CSS selector to target specific tables.",
+  {
+    tabId: z.number().describe("The ID of the tab to extract tables from"),
+    selector: z.string().optional().describe("CSS selector to target specific tables (defaults to all tables)"),
+  },
+  async ({ tabId, selector }) => {
+    try {
+      const result = await browserApi.extractTables(tabId, selector);
+      
+      if (result.tables.length === 0) {
+        return {
+          content: [
+            { type: "text", text: `No tables found${selector ? ` matching selector "${selector}"` : ""} in tab ${tabId}` },
+          ],
+        };
+      }
+
+      const tableTexts = result.tables.map((table, idx) => {
+        const captionText = table.caption ? `\nCaption: ${table.caption}` : "";
+        const headerText = table.headers.length > 0 ? `\nHeaders: ${table.headers.join(" | ")}` : "";
+        const rowsText = table.rows.map(row => row.join(" | ")).join("\n");
+        return `Table ${idx + 1}:${captionText}${headerText}\n${rowsText}`;
+      });
+
+      return {
+        content: [
+          { type: "text", text: `Found ${result.tables.length} table(s) in tab ${tabId}:` },
+          ...tableTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "extract-forms",
+  "Extract form structure and values including fields, names, types, values, labels, and action URL. Use optional CSS selector to target specific forms.",
+  {
+    tabId: z.number().describe("The ID of the tab to extract forms from"),
+    selector: z.string().optional().describe("CSS selector to target specific forms (defaults to all forms)"),
+  },
+  async ({ tabId, selector }) => {
+    try {
+      const result = await browserApi.extractForms(tabId, selector);
+      
+      if (result.forms.length === 0) {
+        return {
+          content: [
+            { type: "text", text: `No forms found${selector ? ` matching selector "${selector}"` : ""} in tab ${tabId}` },
+          ],
+        };
+      }
+
+      const formTexts = result.forms.map((form, idx) => {
+        const actionText = form.action ? `\nAction: ${form.action}` : "";
+        const methodText = form.method ? `\nMethod: ${form.method}` : "";
+        const fieldsText = form.fields.map(field => {
+          const labelText = field.label ? ` (label: ${field.label})` : "";
+          const optionsText = field.options ? ` [options: ${field.options.map(o => o.label).join(", ")}]` : "";
+          const valueText = field.value ? ` = "${field.value}"` : "";
+          return `  - ${field.name}: ${field.type}${labelText}${optionsText}${valueText}`;
+        }).join("\n");
+        return `Form ${idx + 1}:${actionText}${methodText}\nFields:\n${fieldsText}`;
+      });
+
+      return {
+        content: [
+          { type: "text", text: `Found ${result.forms.length} form(s) in tab ${tabId}:` },
+          ...formTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "extract-links",
+  "Extract all links from a page or section including href, text, title, and external status. Use optional CSS selector to target specific containers.",
+  {
+    tabId: z.number().describe("The ID of the tab to extract links from"),
+    selector: z.string().optional().describe("CSS selector to target specific container (defaults to all links)"),
+  },
+  async ({ tabId, selector }) => {
+    try {
+      const result = await browserApi.extractLinks(tabId, selector);
+      
+      if (result.links.length === 0) {
+        return {
+          content: [
+            { type: "text", text: `No links found${selector ? ` matching selector "${selector}"` : ""} in tab ${tabId}` },
+          ],
+        };
+      }
+
+      const linkTexts = result.links.map((link, idx) => {
+        const titleText = link.title ? ` (title: ${link.title})` : "";
+        const externalText = link.isExternal ? " [external]" : "";
+        return `${idx + 1}. ${link.text}${titleText}\n   ${link.href}${externalText}`;
+      });
+
+      return {
+        content: [
+          { type: "text", text: `Found ${result.links.length} link(s) in tab ${tabId}:` },
+          ...linkTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "extract-images",
+  "Extract image information including source, alt text, dimensions, and title. Use optional CSS selector to target specific image containers.",
+  {
+    tabId: z.number().describe("The ID of the tab to extract images from"),
+    selector: z.string().optional().describe("CSS selector to target specific container (defaults to all images)"),
+  },
+  async ({ tabId, selector }) => {
+    try {
+      const result = await browserApi.extractImages(tabId, selector);
+      
+      if (result.images.length === 0) {
+        return {
+          content: [
+            { type: "text", text: `No images found${selector ? ` matching selector "${selector}"` : ""} in tab ${tabId}` },
+          ],
+        };
+      }
+
+      const imageTexts = result.images.map((img, idx) => {
+        const altText = img.alt ? `\n   alt: ${img.alt}` : "";
+        const dimsText = (img.width || img.height) ? `\n   dimensions: ${img.width || "?"} x ${img.height || "?"}` : "";
+        const titleText = img.title ? `\n   title: ${img.title}` : "";
+        return `${idx + 1}. ${img.src}${altText}${dimsText}${titleText}`;
+      });
+
+      return {
+        content: [
+          { type: "text", text: `Found ${result.images.length} image(s) in tab ${tabId}:` },
+          ...imageTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "extract-structured-data",
+  "Extract JSON-LD and microdata (schema.org) structured data from web pages. Returns parsed structured data with type information.",
+  {
+    tabId: z.number().describe("The ID of the tab to extract structured data from"),
+  },
+  async ({ tabId }) => {
+    try {
+      const result = await browserApi.extractStructuredData(tabId);
+      
+      if (result.data.length === 0) {
+        return {
+          content: [
+            { type: "text", text: `No structured data found in tab ${tabId}` },
+          ],
+        };
+      }
+
+      const dataTexts = result.data.map((item, idx) => {
+        const typeText = `Type: ${item.type}`;
+        const dataText = typeof item.data === "object" 
+          ? JSON.stringify(item.data, null, 2)
+          : String(item.data);
+        return `${idx + 1}. ${typeText}\n${dataText}`;
+      });
+
+      return {
+        content: [
+          { type: "text", text: `Found ${result.data.length} structured data item(s) in tab ${tabId}:` },
+          ...dataTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);

@@ -320,6 +320,32 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "delete-cookie",
     name: "Delete Cookie",
     description: "Delete a cookie by URL and name"
+  },
+  // Content Extraction Tools
+  {
+    id: "extract-tables",
+    name: "Extract Tables",
+    description: "Extract table data from web pages including headers, rows, and optional captions"
+  },
+  {
+    id: "extract-forms",
+    name: "Extract Forms",
+    description: "Extract form structure and values including fields, names, types, values, and action URL"
+  },
+  {
+    id: "extract-links",
+    name: "Extract Links",
+    description: "Extract all links from a page or section including href, text, title, and external status"
+  },
+  {
+    id: "extract-images",
+    name: "Extract Images",
+    description: "Extract image information including source, alt text, dimensions, and title"
+  },
+  {
+    id: "extract-structured-data",
+    name: "Extract Structured Data",
+    description: "Extract JSON-LD and microdata (schema.org) structured data from web pages"
   }
 ];
 
@@ -396,6 +422,12 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "get-cookies": "get-cookies",
   "set-cookie": "set-cookie",
   "delete-cookie": "delete-cookie",
+  // Content Extraction Commands
+  "extract-tables": "extract-tables",
+  "extract-forms": "extract-forms",
+  "extract-links": "extract-links",
+  "extract-images": "extract-images",
+  "extract-structured-data": "extract-structured-data",
 };
 
 // Storage schema for tool settings

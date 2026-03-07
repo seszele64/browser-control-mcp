@@ -120,13 +120,13 @@
 
 ## 13. Priority 12: Advanced Content Extraction (5 tools)
 
-- [ ] 13.1 Implement extract-tables command in extension
-- [ ] 13.2 Implement extract-forms command in extension
-- [ ] 13.3 Implement extract-links command in extension
-- [ ] 13.4 Implement extract-images command in extension
-- [ ] 13.5 Implement extract-structured-data command in extension
-- [ ] 13.6 Add Zod schemas for all 5 content extraction tools in mcp-server/server.ts
-- [ ] 13.7 Add command dispatch for content extraction commands in mcp-server/browser-api.ts
+- [x] 13.1 Implement extract-tables command in extension
+- [x] 13.2 Implement extract-forms command in extension
+- [x] 13.3 Implement extract-links command in extension
+- [x] 13.4 Implement extract-images command in extension
+- [x] 13.5 Implement extract-structured-data command in extension
+- [x] 13.6 Add Zod schemas for all 5 content extraction tools in mcp-server/server.ts
+- [x] 13.7 Add command dispatch for content extraction commands in mcp-server/browser-api.ts
 
 ## 14. Testing & Documentation
 

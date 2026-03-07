@@ -380,6 +380,41 @@ export class MessageHandler {
           req.name
         );
         break;
+      // Content Extraction Commands
+      case "extract-tables":
+        await this.extractTables(
+          req.correlationId,
+          req.tabId,
+          req.selector
+        );
+        break;
+      case "extract-forms":
+        await this.extractForms(
+          req.correlationId,
+          req.tabId,
+          req.selector
+        );
+        break;
+      case "extract-links":
+        await this.extractLinks(
+          req.correlationId,
+          req.tabId,
+          req.selector
+        );
+        break;
+      case "extract-images":
+        await this.extractImages(
+          req.correlationId,
+          req.tabId,
+          req.selector
+        );
+        break;
+      case "extract-structured-data":
+        await this.extractStructuredData(
+          req.correlationId,
+          req.tabId
+        );
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -3181,6 +3216,358 @@ export class MessageHandler {
       url,
       name,
       success: !!result,
+    });
+  }
+
+  // ============================================
+  // Content Extraction Implementation
+  // ============================================
+
+  private async extractTables(
+    correlationId: string,
+    tabId: number,
+    selector?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const tableSelector = '${selector ? selector.replace(/'/g, "\\'") : 'table'}';
+          const tables = document.querySelectorAll(tableSelector);
+          
+          return Array.from(tables).map(table => {
+            const headers = [];
+            const rows = [];
+            
+            // Get caption if exists
+            const caption = table.querySelector('caption');
+            const captionText = caption ? caption.textContent?.trim() : undefined;
+            
+            // Get headers
+            const headerCells = table.querySelectorAll('thead th, thead td');
+            headerCells.forEach(cell => {
+              headers.push(cell.textContent?.trim() || '');
+            });
+            
+            // Get body rows
+            const bodyRows = table.querySelectorAll('tbody tr');
+            bodyRows.forEach(row => {
+              const cells = [];
+              row.querySelectorAll('th, td').forEach(cell => {
+                cells.push(cell.textContent?.trim() || '');
+              });
+              if (cells.length > 0) {
+                rows.push(cells);
+              }
+            });
+            
+            // If no tbody, try directly from table
+            if (rows.length === 0) {
+              const directRows = table.querySelectorAll('tr');
+              directRows.forEach(row => {
+                // Skip thead rows if we already have headers
+                if (headers.length > 0 && row.parentElement?.tagName === 'THEAD') {
+                  return;
+                }
+                const cells = [];
+                row.querySelectorAll('th, td').forEach(cell => {
+                  cells.push(cell.textContent?.trim() || '');
+                });
+                if (cells.length > 0) {
+                  rows.push(cells);
+                }
+              });
+            }
+            
+            return {
+              headers,
+              rows,
+              caption: captionText
+            };
+          });
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "tables-extracted",
+      correlationId,
+      tabId,
+      tables: results[0] || [],
+    });
+  }
+
+  private async extractForms(
+    correlationId: string,
+    tabId: number,
+    selector?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const formSelector = '${selector ? selector.replace(/'/g, "\\'") : 'form'}';
+          const forms = document.querySelectorAll(formSelector);
+          
+          return Array.from(forms).map(form => {
+            const formData = {
+              action: form.action || undefined,
+              method: form.method || 'get',
+              fields: []
+            };
+            
+            // Get all form elements
+            const elements = form.elements;
+            for (let i = 0; i < elements.length; i++) {
+              const element = elements[i];
+              const tagName = element.tagName.toLowerCase();
+              
+              let field: any = {
+                name: element.name || '',
+                type: element.type || tagName
+              };
+              
+              // Get label if exists
+              if (element.id) {
+                const label = form.querySelector(\`label[for="\${element.id}"]\`);
+                if (label) {
+                  field.label = label.textContent?.trim();
+                }
+              }
+              
+              // Check if required
+              field.required = element.required || false;
+              
+              if (tagName === 'input') {
+                field.value = element.value;
+              } else if (tagName === 'select') {
+                const options = [];
+                for (let j = 0; j < element.options.length; j++) {
+                  const option = element.options[j];
+                  options.push({
+                    value: option.value,
+                    label: option.text?.trim() || option.value
+                  });
+                }
+                field.options = options;
+                field.value = element.value;
+              } else if (tagName === 'textarea') {
+                field.value = element.value;
+              }
+              
+              // Skip submit/reset buttons and hidden fields without name
+              if (field.name || (tagName !== 'input' || (element.type !== 'submit' && element.type !== 'reset' && element.type !== 'hidden'))) {
+                formData.fields.push(field);
+              }
+            }
+            
+            return formData;
+          });
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "forms-extracted",
+      correlationId,
+      tabId,
+      forms: results[0] || [],
+    });
+  }
+
+  private async extractLinks(
+    correlationId: string,
+    tabId: number,
+    selector?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const pageUrl = new URL(tab.url || 'http://example.com');
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const linkSelector = '${selector ? selector.replace(/'/g, "\\'") + ' a' : 'a'}';
+          const links = document.querySelectorAll(linkSelector);
+          
+          return Array.from(links).map(link => {
+            const href = link.href;
+            // Skip empty or javascript: links
+            if (!href || href.startsWith('javascript:') || href.startsWith('#')) {
+              return null;
+            }
+            
+            return {
+              href: href,
+              text: link.textContent?.trim() || '',
+              title: link.title || undefined
+            };
+          }).filter(link => link !== null);
+        })();
+      `,
+    });
+
+    // Add isExternal flag
+    const links = (results[0] || []).map((link: any) => ({
+      ...link,
+      isExternal: link ? new URL(link.href, pageUrl.origin).hostname !== pageUrl.hostname : false
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "links-extracted",
+      correlationId,
+      tabId,
+      links,
+    });
+  }
+
+  private async extractImages(
+    correlationId: string,
+    tabId: number,
+    selector?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const imageSelector = '${selector ? selector.replace(/'/g, "\\'") + ' img' : 'img'}';
+          const images = document.querySelectorAll(imageSelector);
+          
+          return Array.from(images).map(img => {
+            return {
+              src: img.src || '',
+              alt: img.alt || undefined,
+              width: img.naturalWidth || img.width || undefined,
+              height: img.naturalHeight || img.height || undefined,
+              title: img.title || undefined
+            };
+          }).filter(img => img.src);
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "images-extracted",
+      correlationId,
+      tabId,
+      images: results[0] || [],
+    });
+  }
+
+  private async extractStructuredData(
+    correlationId: string,
+    tabId: number
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const structuredData = [];
+          
+          // Extract JSON-LD
+          const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
+          jsonLdScripts.forEach(script => {
+            try {
+              const data = JSON.parse(script.textContent);
+              structuredData.push({
+                type: 'json-ld',
+                data: data
+              });
+            } catch (e) {
+              // Invalid JSON, skip
+            }
+          });
+          
+          // Extract Microdata
+          const microdataElements = document.querySelectorAll('[itemscope]');
+          microdataElements.forEach(element => {
+            const itemType = element.getAttribute('itemtype');
+            const itemProp = element.getAttribute('itemprop');
+            
+            // Only extract top-level items (those with itemtype)
+            if (itemType && !element.closest('[itemscope]')) {
+              const microdata: any = {};
+              
+              // Get all properties
+              const props = element.querySelectorAll('[itemprop]');
+              props.forEach(prop => {
+                const propName = prop.getAttribute('itemprop');
+                let propValue: any;
+                
+                if (prop.hasAttribute('itemscope')) {
+                  // Nested item
+                  propValue = {};
+                  const nestedProps = prop.querySelectorAll('[itemprop]');
+                  nestedProps.forEach(nested => {
+                    const nestedName = nested.getAttribute('itemprop');
+                    if (nestedName) {
+                      propValue[nestedName] = nested.getAttribute('content') || nested.textContent?.trim();
+                    }
+                  });
+                } else if (prop.tagName.toLowerCase() === 'meta') {
+                  propValue = prop.getAttribute('content');
+                } else if (prop.tagName.toLowerCase() === 'a') {
+                  propValue = prop.href;
+                } else if (prop.tagName.toLowerCase() === 'img') {
+                  propValue = prop.src;
+                } else {
+                  propValue = prop.getAttribute('content') || prop.textContent?.trim();
+                }
+                
+                if (propName) {
+                  microdata[propName] = propValue;
+                }
+              });
+              
+              structuredData.push({
+                type: 'microdata',
+                data: {
+                  '@type': itemType.replace('https://schema.org/', ''),
+                  ...microdata
+                }
+              });
+            }
+          });
+          
+          return structuredData;
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "structured-data-extracted",
+      correlationId,
+      tabId,
+      data: results[0] || [],
     });
   }
 }

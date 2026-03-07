@@ -12,6 +12,11 @@ import type {
   BookmarkNode,
   DownloadInfo,
   CookieInfo,
+  TableData,
+  FormData,
+  LinkData,
+  ImageData,
+  StructuredData,
 } from "@browser-control-mcp/common";
 import { isPortInUse } from "./util";
 import * as crypto from "crypto";
@@ -852,6 +857,57 @@ export class BrowserAPI {
     });
     const message = await this.waitForResponse(correlationId, "cookie-deleted");
     return { url: message.url, name: message.name, success: message.success };
+  }
+
+  // ============ Phase 13: Content Extraction ============
+
+  async extractTables(tabId: number, selector?: string): Promise<{ tabId: number; tables: TableData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-tables",
+      tabId,
+      selector,
+    });
+    const message = await this.waitForResponse(correlationId, "tables-extracted");
+    return { tabId: message.tabId, tables: message.tables };
+  }
+
+  async extractForms(tabId: number, selector?: string): Promise<{ tabId: number; forms: FormData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-forms",
+      tabId,
+      selector,
+    });
+    const message = await this.waitForResponse(correlationId, "forms-extracted");
+    return { tabId: message.tabId, forms: message.forms };
+  }
+
+  async extractLinks(tabId: number, selector?: string): Promise<{ tabId: number; links: LinkData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-links",
+      tabId,
+      selector,
+    });
+    const message = await this.waitForResponse(correlationId, "links-extracted");
+    return { tabId: message.tabId, links: message.links };
+  }
+
+  async extractImages(tabId: number, selector?: string): Promise<{ tabId: number; images: ImageData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-images",
+      tabId,
+      selector,
+    });
+    const message = await this.waitForResponse(correlationId, "images-extracted");
+    return { tabId: message.tabId, images: message.images };
+  }
+
+  async extractStructuredData(tabId: number): Promise<{ tabId: number; data: StructuredData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-structured-data",
+      tabId,
+    });
+    const message = await this.waitForResponse(correlationId, "structured-data-extracted");
+    return { tabId: message.tabId, data: message.data };
   }
 
   private createSignature(payload: string): string {
