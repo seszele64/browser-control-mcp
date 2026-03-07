@@ -124,6 +124,18 @@ export class MessageHandler {
           req.focusElement
         );
         break;
+      // Keyboard Shortcuts Commands
+      case "register-keyboard-shortcut":
+        await this.registerKeyboardShortcut(
+          req.correlationId,
+          req.name,
+          req.shortcut,
+          req.description
+        );
+        break;
+      case "list-registered-shortcuts":
+        await this.listRegisteredShortcuts(req.correlationId);
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -847,5 +859,254 @@ export class MessageHandler {
       correlationId,
       success: results[0]?.success ?? false,
     });
+  }
+
+  // ============================================
+  // Keyboard Shortcuts Implementation
+  // ============================================
+
+  /**
+   * Validates a keyboard shortcut format
+   * Valid formats: "Ctrl+Shift+Y", "Alt+PageUp", "F12", etc.
+   */
+  private isValidShortcutFormat(shortcut: string): boolean {
+    // Valid modifier keys
+    const validModifiers = ["Ctrl", "Control", "Alt", "Shift", "Meta", "Command"];
+    
+    // Parse the shortcut
+    const parts = shortcut.split("+");
+    
+    if (parts.length === 0 || parts.length > 4) {
+      return false;
+    }
+
+    // Check each part
+    for (const part of parts) {
+      const trimmed = part.trim();
+      
+      // Check if it's a modifier
+      if (validModifiers.some(m => m.toLowerCase() === trimmed.toLowerCase())) {
+        continue;
+      }
+      
+      // Check if it's a function key (F1-F24)
+      if (/^F\d{1,2}$/i.test(trimmed)) {
+        continue;
+      }
+      
+      // Check if it's a special key
+      const specialKeys = [
+        "Backspace", "Tab", "Enter", "Escape", "Space", "PageUp", "PageDown",
+        "End", "Home", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown",
+        "Insert", "Delete", "Pause", "ScrollLock", "NumLock"
+      ];
+      
+      if (specialKeys.some(k => k.toLowerCase() === trimmed.toLowerCase())) {
+        continue;
+      }
+      
+      // Check if it's a single character (letter, digit, or symbol)
+      if (/^.$/u.test(trimmed) || /^.[^a-zA-Z]$/u.test(trimmed)) {
+        continue;
+      }
+      
+      // If none of the above, it's invalid
+      return false;
+    }
+    
+    // Firefox requirement: Single letter or digit keys MUST have at least one modifier
+    if (parts.length === 1 && /^[a-zA-Z0-9]$/.test(parts[0])) {
+      return false;
+    }
+    
+    return true;
+  }
+
+  /**
+   * Normalizes a shortcut string to Firefox's expected format
+   * e.g., "ctrl+shift+Y" -> "Ctrl+Shift+Y"
+   */
+  private normalizeShortcut(shortcut: string): string {
+    const validModifiers: Record<string, string> = {
+      "ctrl": "Ctrl",
+      "control": "Ctrl",
+      "alt": "Alt",
+      "shift": "Shift",
+      "meta": "Meta",
+      "command": "Meta"
+    };
+
+    const validKeys: Record<string, string> = {
+      "backspace": "Backspace",
+      "tab": "Tab",
+      "enter": "Enter",
+      "escape": "Escape",
+      "space": "Space",
+      "pageup": "PageUp",
+      "pagedown": "PageDown",
+      "end": "End",
+      "home": "Home",
+      "arrowleft": "ArrowLeft",
+      "arrowup": "ArrowUp",
+      "arrowright": "ArrowRight",
+      "arrowdown": "ArrowDown",
+      "insert": "Insert",
+      "delete": "Delete",
+      "pause": "Pause",
+      "scrolllock": "ScrollLock",
+      "numlock": "NumLock"
+    };
+
+    const parts = shortcut.split("+").map(p => p.trim());
+    const normalizedParts: string[] = [];
+
+    for (const part of parts) {
+      const lowerPart = part.toLowerCase();
+      if (validModifiers[lowerPart]) {
+        normalizedParts.push(validModifiers[lowerPart]);
+      } else if (validKeys[lowerPart]) {
+        normalizedParts.push(validKeys[lowerPart]);
+      } else if (/^F\d{1,2}$/i.test(part)) {
+        normalizedParts.push("F" + part.substring(1).toUpperCase());
+      } else {
+        // For single characters, keep the case as-is but uppercase letters
+        normalizedParts.push(part.toUpperCase());
+      }
+    }
+
+    return normalizedParts.join("+");
+  }
+
+  private async registerKeyboardShortcut(
+    correlationId: string,
+    name: string,
+    shortcut: string,
+    description?: string
+  ): Promise<void> {
+    // Validate shortcut format
+    if (!this.isValidShortcutFormat(shortcut)) {
+      throw new Error(
+        `Invalid shortcut format: '${shortcut}'. Valid examples: 'Ctrl+Shift+Y', 'Alt+PageUp', 'F12', 'Space'`
+      );
+    }
+
+    // Normalize the shortcut to Firefox's expected format
+    const normalizedShortcut = this.normalizeShortcut(shortcut);
+
+    // Check for duplicate shortcut name in storage
+    const storage = await browser.storage.local.get("registeredShortcuts");
+    const registeredShortcuts = storage.registeredShortcuts || {};
+
+    if (registeredShortcuts[name]) {
+      throw new Error(`Shortcut with name '${name}' already exists. Use a different name or unregister first.`);
+    }
+
+    // Check for shortcut conflict (same shortcut already used by another command)
+    const existingCommands = await browser.commands.getAll();
+    const conflict = existingCommands.find(
+      cmd => cmd.shortcut && cmd.shortcut.toLowerCase() === normalizedShortcut.toLowerCase() && cmd.name !== name
+    );
+
+    if (conflict) {
+      throw new Error(
+        `Shortcut '${normalizedShortcut}' is already in use by command '${conflict.name}'. Use a different shortcut.`
+      );
+    }
+
+    // Firefox limitation: browser.commands.update can only modify shortcuts
+    // that are already defined in manifest.json
+    // For dynamic shortcuts, we track them in storage as "active" shortcuts
+    // The actual keyboard shortcut must be pre-defined in the manifest
+    
+    try {
+      // Try to update the command (works only if already defined in manifest)
+      await browser.commands.update({
+        name: name,
+        shortcut: normalizedShortcut,
+        description: description
+      });
+      
+      // Store in extension storage for persistence tracking
+      const storage = await browser.storage.local.get("registeredShortcuts");
+      const registeredShortcuts = storage.registeredShortcuts || {};
+      
+      registeredShortcuts[name] = {
+        shortcut: normalizedShortcut,
+        description: description || "",
+        registeredAt: Date.now()
+      };
+      
+      await browser.storage.local.set({ registeredShortcuts });
+      
+      await this.client.sendResourceToServer({
+        resource: "register-keyboard-shortcut-result",
+        correlationId,
+        name,
+        shortcut: normalizedShortcut,
+        success: true,
+        note: "Shortcut registered. Note: Firefox requires shortcuts to be predefined in manifest.json for full functionality."
+      });
+    } catch (error) {
+      // If the command doesn't exist in manifest, we can't dynamically register it
+      // Store it anyway for tracking purposes with a note
+      const storage = await browser.storage.local.get("registeredShortcuts");
+      const registeredShortcuts = storage.registeredShortcuts || {};
+      
+      registeredShortcuts[name] = {
+        shortcut: normalizedShortcut,
+        description: description || "",
+        registeredAt: Date.now(),
+        pending: true // Mark as pending - requires manifest update
+      };
+      
+      await browser.storage.local.set({ registeredShortcuts });
+      
+      await this.client.sendResourceToServer({
+        resource: "register-keyboard-shortcut-result",
+        correlationId,
+        name,
+        shortcut: normalizedShortcut,
+        success: false,
+        error: `Could not register shortcut '${normalizedShortcut}'. Firefox requires shortcuts to be predefined in manifest.json. The shortcut has been stored for tracking but will not be active until you update the manifest.`,
+        note: "Firefox limitation: Keyboard shortcuts must be defined in manifest.json at install time for full functionality. Dynamic registration via browser.commands.update() only works for shortcuts already defined in the manifest."
+      });
+    }
+  }
+
+  private async listRegisteredShortcuts(correlationId: string): Promise<void> {
+    try {
+      // Get all commands defined in the extension
+      const commands = await browser.commands.getAll();
+      
+      // Also get our tracked shortcuts from storage
+      const storage = await browser.storage.local.get("registeredShortcuts");
+      const registeredShortcuts = storage.registeredShortcuts || {};
+      
+      const shortcuts = commands.map(cmd => ({
+        name: cmd.name || "",
+        shortcut: cmd.shortcut || "",
+        description: cmd.description || ""
+      }));
+      
+      // Add any pending shortcuts from storage that aren't in the commands list
+      for (const [name, info] of Object.entries(registeredShortcuts)) {
+        const shortcutInfo = info as { shortcut: string; description: string; pending?: boolean };
+        if (!shortcuts.find(s => s.name === name)) {
+          shortcuts.push({
+            name,
+            shortcut: shortcutInfo.shortcut,
+            description: shortcutInfo.description + (shortcutInfo.pending ? " (pending - requires manifest update)" : "")
+          });
+        }
+      }
+      
+      await this.client.sendResourceToServer({
+        resource: "list-registered-shortcuts-result",
+        correlationId,
+        shortcuts
+      });
+    } catch (error) {
+      throw new Error(`Failed to list shortcuts: ${error}`);
+    }
   }
 }

@@ -90,6 +90,17 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "scripting-simulate-keypress",
     name: "Simulate Keypress",
     description: "Allows the MCP server to simulate keyboard input"
+  },
+  // Keyboard Shortcuts Tools
+  {
+    id: "register-keyboard-shortcut",
+    name: "Register Keyboard Shortcut",
+    description: "Allows the MCP server to register keyboard shortcuts (Firefox limitation: shortcuts must be predefined in manifest)"
+  },
+  {
+    id: "list-registered-shortcuts",
+    name: "List Registered Shortcuts",
+    description: "Allows the MCP server to list all registered keyboard shortcuts"
   }
 ];
 
@@ -112,6 +123,9 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "extract-element-text": "scripting-extract-element-text",
   "extract-element-attribute": "scripting-extract-element-attribute",
   "simulate-keypress": "scripting-simulate-keypress",
+  // Keyboard Shortcuts Commands
+  "register-keyboard-shortcut": "register-keyboard-shortcut",
+  "list-registered-shortcuts": "list-registered-shortcuts",
 };
 
 // Storage schema for tool settings

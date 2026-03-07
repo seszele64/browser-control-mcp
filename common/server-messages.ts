@@ -109,6 +109,19 @@ export interface SimulateKeypressServerMessage extends ServerMessageBase {
   focusElement?: string;
 }
 
+// Keyboard Shortcuts Command Types
+
+export interface RegisterKeyboardShortcutServerMessage extends ServerMessageBase {
+  cmd: "register-keyboard-shortcut";
+  name: string;
+  shortcut: string;
+  description?: string;
+}
+
+export interface ListRegisteredShortcutsServerMessage extends ServerMessageBase {
+  cmd: "list-registered-shortcuts";
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -125,6 +138,8 @@ export type ServerMessage =
   | HighlightElementServerMessage
   | ExtractElementTextServerMessage
   | ExtractElementAttributeServerMessage
-  | SimulateKeypressServerMessage;
+  | SimulateKeypressServerMessage
+  | RegisterKeyboardShortcutServerMessage
+  | ListRegisteredShortcutsServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

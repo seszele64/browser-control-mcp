@@ -60,6 +60,28 @@ export interface TabGroupCreatedExtensionMessage extends ExtensionMessageBase {
   groupId: number;
 }
 
+// Keyboard Shortcuts Extension Messages
+
+export interface RegisteredShortcut {
+  name: string;
+  shortcut: string;
+  description: string;
+}
+
+export interface RegisterKeyboardShortcutResultExtensionMessage extends ExtensionMessageBase {
+  resource: "register-keyboard-shortcut-result";
+  name: string;
+  shortcut: string;
+  success: boolean;
+  error?: string;
+  note?: string;
+}
+
+export interface ListRegisteredShortcutsResultExtensionMessage extends ExtensionMessageBase {
+  resource: "list-registered-shortcuts-result";
+  shortcuts: RegisteredShortcut[];
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -68,7 +90,9 @@ export type ExtensionMessage =
   | ReorderedTabsExtensionMessage
   | FindHighlightExtensionMessage
   | TabsClosedExtensionMessage
-  | TabGroupCreatedExtensionMessage;
+  | TabGroupCreatedExtensionMessage
+  | RegisterKeyboardShortcutResultExtensionMessage
+  | ListRegisteredShortcutsResultExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

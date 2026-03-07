@@ -23,8 +23,8 @@
 
 ## 3. Priority 2: Keyboard Shortcuts (2 tools)
 
-- [ ] 3.1 Implement register-keyboard-shortcut command in extension
-- [ ] 3.2 Implement list-registered-shortcuts command in extension
+- [x] 3.1 Implement register-keyboard-shortcut command in extension
+- [x] 3.2 Implement list-registered-shortcuts command in extension
 - [ ] 3.3 Add Zod schemas for keyboard shortcut tools in mcp-server/server.ts
 - [ ] 3.4 Add command dispatch for keyboard shortcut commands in mcp-server/browser-api.ts
 

@@ -8,7 +8,8 @@
         "tabGroups",
         "history",
         "storage",
-        "scripting"
+        "scripting",
+        "commands"
     ],
     "optional_permissions": [
         "*://*/*",
