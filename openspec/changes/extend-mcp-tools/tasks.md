@@ -18,15 +18,15 @@
 - [x] 2.6 Implement extract-element-text command in extension
 - [x] 2.7 Implement extract-element-attribute command in extension
 - [x] 2.8 Implement simulate-keypress command in extension
-- [ ] 2.9 Add Zod schemas for all 8 scripting tools in mcp-server/server.ts
-- [ ] 2.10 Add command dispatch for scripting commands in mcp-server/browser-api.ts
+- [x] 2.9 Add Zod schemas for all 8 scripting tools in mcp-server/server.ts
+- [x] 2.10 Add command dispatch for scripting commands in mcp-server/browser-api.ts
 
 ## 3. Priority 2: Keyboard Shortcuts (2 tools)
 
 - [x] 3.1 Implement register-keyboard-shortcut command in extension
 - [x] 3.2 Implement list-registered-shortcuts command in extension
-- [ ] 3.3 Add Zod schemas for keyboard shortcut tools in mcp-server/server.ts
-- [ ] 3.4 Add command dispatch for keyboard shortcut commands in mcp-server/browser-api.ts
+- [x] 3.3 Add Zod schemas for keyboard shortcut tools in mcp-server/server.ts
+- [x] 3.4 Add command dispatch for keyboard shortcut commands in mcp-server/browser-api.ts
 
 ## 4. Priority 3: Advanced Tab Control (11 tools)
 
@@ -41,8 +41,8 @@
 - [x] 4.9 Implement navigate-tab-forward command in extension
 - [x] 4.10 Implement print-tab command in extension
 - [x] 4.11 Implement select-multiple-tabs command in extension
-- [ ] 4.12 Add Zod schemas for all 11 tab control tools in mcp-server/server.ts
-- [ ] 4.13 Add command dispatch for tab control commands in mcp-server/browser-api.ts
+- [x] 4.12 Add Zod schemas for all 11 tab control tools in mcp-server/server.ts
+- [x] 4.13 Add command dispatch for tab control commands in mcp-server/browser-api.ts
 
 ## 5. Priority 4: Window Management (5 tools)
 
@@ -51,8 +51,8 @@
 - [x] 5.3 Implement update-window command in extension
 - [x] 5.4 Implement close-window command in extension
 - [x] 5.5 Implement move-tab-to-window command in extension
-- [ ] 5.6 Add Zod schemas for all 5 window management tools in mcp-server/server.ts
-- [ ] 5.7 Add command dispatch for window management commands in mcp-server/browser-api.ts
+- [x] 5.6 Add Zod schemas for all 5 window management tools in mcp-server/server.ts
+- [x] 5.7 Add command dispatch for window management commands in mcp-server/browser-api.ts
 
 ## 6. Priority 5: ML API - Local AI (5 tools)
 

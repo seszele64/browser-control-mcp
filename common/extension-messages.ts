@@ -96,11 +96,6 @@ export interface BrowserWindow {
   tabs?: BrowserTab[];
 }
 
-export interface WindowCreatedExtensionMessage extends ExtensionMessageBase {
-  resource: "window-created";
-  windowId: number;
-}
-
 export interface WindowListExtensionMessage extends ExtensionMessageBase {
   resource: "window-list";
   windows: BrowserWindow[];
@@ -122,6 +117,114 @@ export interface TabMovedToWindowExtensionMessage extends ExtensionMessageBase {
   windowId: number;
 }
 
+// ============ Phase 1: Scripting API Extension Messages ============
+
+export interface ClickElementResultExtensionMessage extends ExtensionMessageBase {
+  resource: "click-element-result";
+  success: boolean;
+}
+
+export interface FillInputResultExtensionMessage extends ExtensionMessageBase {
+  resource: "fill-input-result";
+  success: boolean;
+}
+
+export interface ScrollToElementResultExtensionMessage extends ExtensionMessageBase {
+  resource: "scroll-to-element-result";
+  success: boolean;
+}
+
+export interface ExecuteScriptResultExtensionMessage extends ExtensionMessageBase {
+  resource: "execute-script-result";
+  result: any;
+}
+
+export interface HighlightElementResultExtensionMessage extends ExtensionMessageBase {
+  resource: "highlight-element-result";
+  success: boolean;
+}
+
+export interface ExtractElementTextResultExtensionMessage extends ExtensionMessageBase {
+  resource: "extract-element-text-result";
+  texts: string[];
+}
+
+export interface ExtractElementAttributeResultExtensionMessage extends ExtensionMessageBase {
+  resource: "extract-element-attribute-result";
+  values: string[];
+}
+
+export interface SimulateKeypressResultExtensionMessage extends ExtensionMessageBase {
+  resource: "simulate-keypress-result";
+  success: boolean;
+}
+
+// ============ Phase 3: Advanced Tab Control Extension Messages ============
+
+export interface TabDiscardedExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-discarded";
+  tabId: number;
+}
+
+export interface TabReloadedExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-reloaded";
+  tabId: number;
+}
+
+export interface TabDuplicatedExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-duplicated";
+  tabId: number;
+  newTabId: number;
+}
+
+export interface TabZoomSetExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-zoom-set";
+  tabId: number;
+  zoomFactor: number;
+}
+
+export interface TabZoomGotExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-zoom-got";
+  tabId: number;
+  zoomFactor: number;
+}
+
+export interface TabMutedExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-muted";
+  tabId: number;
+}
+
+export interface TabUnmutedExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-unmuted";
+  tabId: number;
+}
+
+export interface TabNavigatedBackExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-navigated-back";
+  tabId: number;
+}
+
+export interface TabNavigatedForwardExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-navigated-forward";
+  tabId: number;
+}
+
+export interface TabPrintedExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-printed";
+  tabId: number;
+}
+
+export interface MultipleTabsSelectedExtensionMessage extends ExtensionMessageBase {
+  resource: "multiple-tabs-selected";
+  tabIds: number[];
+}
+
+export interface WindowCreatedWithTabsExtensionMessage extends ExtensionMessageBase {
+  resource: "window-created";
+  windowId: number;
+  tabIds: number[];
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -133,11 +236,30 @@ export type ExtensionMessage =
   | TabGroupCreatedExtensionMessage
   | RegisterKeyboardShortcutResultExtensionMessage
   | ListRegisteredShortcutsResultExtensionMessage
-  | WindowCreatedExtensionMessage
   | WindowListExtensionMessage
   | WindowUpdatedExtensionMessage
   | WindowClosedExtensionMessage
-  | TabMovedToWindowExtensionMessage;
+  | TabMovedToWindowExtensionMessage
+  | ClickElementResultExtensionMessage
+  | FillInputResultExtensionMessage
+  | ScrollToElementResultExtensionMessage
+  | ExecuteScriptResultExtensionMessage
+  | HighlightElementResultExtensionMessage
+  | ExtractElementTextResultExtensionMessage
+  | ExtractElementAttributeResultExtensionMessage
+  | SimulateKeypressResultExtensionMessage
+  | TabDiscardedExtensionMessage
+  | TabReloadedExtensionMessage
+  | TabDuplicatedExtensionMessage
+  | TabZoomSetExtensionMessage
+  | TabZoomGotExtensionMessage
+  | TabMutedExtensionMessage
+  | TabUnmutedExtensionMessage
+  | TabNavigatedBackExtensionMessage
+  | TabNavigatedForwardExtensionMessage
+  | TabPrintedExtensionMessage
+  | MultipleTabsSelectedExtensionMessage
+  | WindowCreatedWithTabsExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

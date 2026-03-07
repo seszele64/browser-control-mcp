@@ -267,6 +267,7 @@ export type ServerMessage =
   | GetWindowListServerMessage
   | UpdateWindowServerMessage
   | CloseWindowServerMessage
-  | MoveTabToWindowServerMessage;
+  | MoveTabToWindowServerMessage
+  | SelectMultipleTabsServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

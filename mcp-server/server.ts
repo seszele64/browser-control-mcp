@@ -233,6 +233,575 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 1: Scripting API Tools (8 tools) ============
+
+mcpServer.tool(
+  "click-element",
+  "Click an element in a browser tab by CSS selector",
+  {
+    tabId: z.number().describe("The ID of the tab to interact with"),
+    selector: z.string().describe("CSS selector for the element to click"),
+    waitForNavigation: z.boolean().optional().describe("Wait for navigation after click"),
+  },
+  async ({ tabId, selector, waitForNavigation }) => {
+    const result = await browserApi.clickElement(tabId, selector, waitForNavigation);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Clicked element with selector "${selector}" in tab ${tabId}`
+            : `Failed to click element with selector "${selector}"`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "fill-input",
+  "Fill an input field in a browser tab by CSS selector",
+  {
+    tabId: z.number().describe("The ID of the tab to interact with"),
+    selector: z.string().describe("CSS selector for the input element"),
+    value: z.string().describe("Value to fill in the input"),
+    clearFirst: z.boolean().optional().describe("Clear the input before filling"),
+  },
+  async ({ tabId, selector, value, clearFirst }) => {
+    const result = await browserApi.fillInput(tabId, selector, value, clearFirst);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Filled input with selector "${selector}" in tab ${tabId}`
+            : `Failed to fill input with selector "${selector}"`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "scroll-to-element",
+  "Scroll an element into view in a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to interact with"),
+    selector: z.string().describe("CSS selector for the element to scroll into view"),
+    scrollPosition: z.enum(["start", "center", "end", "nearest"]).optional().describe("Position to align element in viewport"),
+    smoothScroll: z.boolean().optional().describe("Enable smooth scrolling"),
+  },
+  async ({ tabId, selector, scrollPosition, smoothScroll }) => {
+    const result = await browserApi.scrollToElement(tabId, selector, scrollPosition, smoothScroll);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Scrolled to element with selector "${selector}" in tab ${tabId}`
+            : `Failed to scroll to element with selector "${selector}"`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "execute-script",
+  "Execute custom JavaScript code in a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to execute script in"),
+    script: z.string().describe("JavaScript code to execute"),
+    args: z.array(z.any()).optional().describe("Arguments to pass to the script"),
+  },
+  async ({ tabId, script, args }) => {
+    const result = await browserApi.executeScript(tabId, script, args);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Script executed in tab ${tabId}. Result: ${JSON.stringify(result)}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "highlight-element",
+  "Highlight an element in a browser tab temporarily",
+  {
+    tabId: z.number().describe("The ID of the tab to interact with"),
+    selector: z.string().describe("CSS selector for the element to highlight"),
+    color: z.string().optional().describe("Highlight color (e.g., 'red', '#ff0000')"),
+    duration: z.number().optional().describe("Duration in milliseconds (default: 2000)"),
+  },
+  async ({ tabId, selector, color, duration }) => {
+    const result = await browserApi.highlightElement(tabId, selector, color, duration);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Highlighted element with selector "${selector}" in tab ${tabId}`
+            : `Failed to highlight element with selector "${selector}"`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "extract-element-text",
+  "Extract text content from elements in a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to extract from"),
+    selector: z.string().describe("CSS selector for the elements"),
+    multiple: z.boolean().optional().describe("Extract from multiple elements (returns array)"),
+  },
+  async ({ tabId, selector, multiple }) => {
+    const texts = await browserApi.extractElementText(tabId, selector, multiple);
+    return {
+      content: texts.map((text) => ({
+        type: "text" as const,
+        text: text,
+      })),
+    };
+  }
+);
+
+mcpServer.tool(
+  "extract-element-attribute",
+  "Extract attribute values from elements in a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to extract from"),
+    selector: z.string().describe("CSS selector for the elements"),
+    attribute: z.string().describe("Attribute name to extract"),
+    multiple: z.boolean().optional().describe("Extract from multiple elements (returns array)"),
+  },
+  async ({ tabId, selector, attribute, multiple }) => {
+    const values = await browserApi.extractElementAttribute(tabId, selector, attribute, multiple);
+    return {
+      content: values.map((value) => ({
+        type: "text" as const,
+        text: value,
+      })),
+    };
+  }
+);
+
+mcpServer.tool(
+  "simulate-keypress",
+  "Simulate keyboard key press in a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to interact with"),
+    key: z.string().describe("Key to press (e.g., 'Enter', 'Escape', 'a')"),
+    modifiers: z.array(z.enum(["ctrl", "alt", "shift", "meta"])).optional().describe("Modifier keys to hold"),
+    focusElement: z.string().optional().describe("CSS selector to focus before pressing key"),
+  },
+  async ({ tabId, key, modifiers, focusElement }) => {
+    const result = await browserApi.simulateKeypress(tabId, key, modifiers, focusElement);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Simulated keypress "${key}" in tab ${tabId}`
+            : `Failed to simulate keypress "${key}"`,
+        },
+      ],
+    };
+  }
+);
+
+// ============ Phase 2: Keyboard Shortcuts Tools (2 tools) ============
+
+mcpServer.tool(
+  "register-keyboard-shortcut",
+  "Register a global keyboard shortcut",
+  {
+    name: z.string().describe("Name/identifier for the shortcut"),
+    shortcut: z.string().describe("Keyboard shortcut (e.g., 'Ctrl+Shift+P')"),
+    description: z.string().optional().describe("Description of what the shortcut does"),
+  },
+  async ({ name, shortcut, description }) => {
+    const result = await browserApi.registerKeyboardShortcut(name, shortcut, description);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Registered keyboard shortcut "${name}" with keys "${shortcut}"`
+            : `Failed to register keyboard shortcut "${name}"`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "list-registered-shortcuts",
+  "List all registered global keyboard shortcuts",
+  {},
+  async () => {
+    const shortcuts = await browserApi.listRegisteredShortcuts();
+    if (shortcuts.length === 0) {
+      return {
+        content: [{ type: "text", text: "No registered shortcuts found" }],
+      };
+    }
+    return {
+      content: shortcuts.map((s) => ({
+        type: "text" as const,
+        text: `${s.name}: ${s.shortcut}${s.description ? ` - ${s.description}` : ""}`,
+      })),
+    };
+  }
+);
+
+// ============ Phase 3: Advanced Tab Control Tools (11 tools) ============
+
+mcpServer.tool(
+  "discard-tab",
+  "Discard a tab to free up memory (tab will be reloaded when selected)",
+  {
+    tabId: z.number().describe("The ID of the tab to discard"),
+  },
+  async ({ tabId }) => {
+    const result = await browserApi.discardTab(tabId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Discarded tab ${tabId}` : `Failed to discard tab ${tabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "reload-tab",
+  "Reload a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to reload"),
+    bypassCache: z.boolean().optional().describe("Bypass cache when reloading"),
+  },
+  async ({ tabId, bypassCache }) => {
+    const result = await browserApi.reloadTab(tabId, bypassCache);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Reloaded tab ${tabId}` : `Failed to reload tab ${tabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "duplicate-tab",
+  "Duplicate a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to duplicate"),
+  },
+  async ({ tabId }) => {
+    const result = await browserApi.duplicateTab(tabId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Duplicated tab ${tabId} to new tab ${result.newTabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "set-tab-zoom",
+  "Set zoom level for a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to zoom"),
+    zoomFactor: z.number().min(0.1).max(5.0).describe("Zoom factor (0.1 = 10%, 1.0 = 100%, 5.0 = 500%)"),
+  },
+  async ({ tabId, zoomFactor }) => {
+    const result = await browserApi.setTabZoom(tabId, zoomFactor);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Set zoom to ${zoomFactor * 100}% for tab ${tabId}`
+            : `Failed to set zoom for tab ${tabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "get-tab-zoom",
+  "Get zoom level for a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to get zoom from"),
+  },
+  async ({ tabId }) => {
+    const result = await browserApi.getTabZoom(tabId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Tab ${tabId} zoom: ${result.zoomFactor * 100}%`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "mute-tab",
+  "Mute audio in a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to mute"),
+  },
+  async ({ tabId }) => {
+    const result = await browserApi.muteTab(tabId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Muted tab ${tabId}` : `Failed to mute tab ${tabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "unmute-tab",
+  "Unmute audio in a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to unmute"),
+  },
+  async ({ tabId }) => {
+    const result = await browserApi.unmuteTab(tabId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Unmuted tab ${tabId}` : `Failed to unmute tab ${tabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "navigate-tab-back",
+  "Navigate back in a browser tab's history",
+  {
+    tabId: z.number().describe("The ID of the tab to navigate back"),
+  },
+  async ({ tabId }) => {
+    const result = await browserApi.navigateTabBack(tabId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Navigated back in tab ${tabId}` : `Failed to navigate back in tab ${tabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "navigate-tab-forward",
+  "Navigate forward in a browser tab's history",
+  {
+    tabId: z.number().describe("The ID of the tab to navigate forward"),
+  },
+  async ({ tabId }) => {
+    const result = await browserApi.navigateTabForward(tabId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Navigated forward in tab ${tabId}` : `Failed to navigate forward in tab ${tabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "print-tab",
+  "Print a browser tab",
+  {
+    tabId: z.number().describe("The ID of the tab to print"),
+    printOptions: z.object({
+      silent: z.boolean().optional().describe("Print silently without dialog"),
+      printBackground: z.boolean().optional().describe("Print background colors"),
+      horizontal: z.boolean().optional().describe("Use horizontal layout"),
+      shrinkToFit: z.boolean().optional().describe("Shrink content to fit page"),
+      scope: z.enum(["content", "selection"]).optional().describe("Print scope"),
+    }).optional().describe("Print options"),
+  },
+  async ({ tabId, printOptions }) => {
+    const result = await browserApi.printTab(tabId, printOptions);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Printing tab ${tabId}` : `Failed to print tab ${tabId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "select-multiple-tabs",
+  "Select multiple tabs (for multi-tab operations)",
+  {
+    tabIds: z.array(z.number()).describe("Array of tab IDs to select"),
+    activeTabId: z.number().optional().describe("Tab to make active"),
+  },
+  async ({ tabIds, activeTabId }) => {
+    const result = await browserApi.selectMultipleTabs(tabIds, activeTabId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Selected ${tabIds.length} tabs`
+            : `Failed to select tabs`,
+        },
+      ],
+    };
+  }
+);
+
+// ============ Phase 4: Window Management Tools (5 tools) ============
+
+mcpServer.tool(
+  "create-window",
+  "Create a new browser window",
+  {
+    url: z.array(z.string()).optional().describe("URLs to open in the new window"),
+    width: z.number().optional().describe("Window width in pixels"),
+    height: z.number().optional().describe("Window height in pixels"),
+    left: z.number().optional().describe("Window left position in pixels"),
+    top: z.number().optional().describe("Window top position in pixels"),
+    focused: z.boolean().optional().describe("Focus the new window"),
+    incognito: z.boolean().optional().describe("Open in private/incognito mode"),
+    type: z.enum(["normal", "popup"]).optional().describe("Window type"),
+  },
+  async ({ url, width, height, left, top, focused, incognito, type }) => {
+    const result = await browserApi.createWindow({ url, width, height, left, top, focused, incognito, type });
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Created window ${result.windowId} with ${result.tabIds.length} tab(s)`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "get-window-list",
+  "Get list of browser windows",
+  {
+    populate: z.boolean().optional().describe("Include tabs in each window"),
+    windowTypes: z.array(z.string()).optional().describe("Filter by window types (normal, popup, etc.)"),
+  },
+  async ({ populate, windowTypes }) => {
+    const windows = await browserApi.getWindowList(populate, windowTypes);
+    if (windows.length === 0) {
+      return {
+        content: [{ type: "text", text: "No windows found" }],
+      };
+    }
+    return {
+      content: windows.map((w: any) => ({
+        type: "text" as const,
+        text: `Window ${w.id}: ${w.tabs?.length || 0} tabs, ${w.width}x${w.height} at (${w.left},${w.top})${w.focused ? " (focused)" : ""}`,
+      })),
+    };
+  }
+);
+
+mcpServer.tool(
+  "update-window",
+  "Update browser window properties",
+  {
+    windowId: z.number().describe("The ID of the window to update"),
+    left: z.number().optional().describe("New left position in pixels"),
+    top: z.number().optional().describe("New top position in pixels"),
+    width: z.number().optional().describe("New width in pixels"),
+    height: z.number().optional().describe("New height in pixels"),
+    focused: z.boolean().optional().describe("Focus the window"),
+    state: z.enum(["normal", "minimized", "maximized", "fullscreen"]).optional().describe("Window state"),
+  },
+  async ({ windowId, left, top, width, height, focused, state }) => {
+    const result = await browserApi.updateWindow(windowId, { left, top, width, height, focused, state });
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Updated window ${windowId}` : `Failed to update window ${windowId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "close-window",
+  "Close a browser window",
+  {
+    windowId: z.number().describe("The ID of the window to close"),
+  },
+  async ({ windowId }) => {
+    const result = await browserApi.closeWindow(windowId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success ? `Closed window ${windowId}` : `Failed to close window ${windowId}`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "move-tab-to-window",
+  "Move a tab to a different window",
+  {
+    tabId: z.number().describe("The ID of the tab to move"),
+    windowId: z.number().describe("The ID of the target window"),
+    index: z.number().optional().describe("Position in the new window's tab strip"),
+  },
+  async ({ tabId, windowId, index }) => {
+    const result = await browserApi.moveTabToWindow(tabId, windowId, index);
+    return {
+      content: [
+        {
+          type: "text",
+          text: result.success
+            ? `Moved tab ${tabId} to window ${windowId}`
+            : `Failed to move tab ${tabId} to window ${windowId}`,
+        },
+      ],
+    };
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);
