@@ -205,6 +205,22 @@ export class MessageHandler {
       case "move-tab-to-window":
         await this.moveTabToWindow(req.correlationId, req.tabId, req.windowId, req.index);
         break;
+      // ML API Commands
+      case "summarize-page":
+        await this.summarizePage(req.correlationId, req.tabId, req.maxLength);
+        break;
+      case "classify-text":
+        await this.classifyText(req.correlationId, req.text, req.categories);
+        break;
+      case "answer-question":
+        await this.answerQuestion(req.correlationId, req.context, req.question);
+        break;
+      case "extract-entities":
+        await this.extractEntities(req.correlationId, req.text, req.entityTypes);
+        break;
+      case "translate-text":
+        await this.translateText(req.correlationId, req.text, req.targetLanguage, req.sourceLanguage);
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -1693,6 +1709,369 @@ export class MessageHandler {
       correlationId,
       tabId,
       windowId,
+    });
+  }
+
+  // ============================================
+  // ML API Implementation
+  // ============================================
+
+  private cachedFirefoxVersion: number | null = null;
+
+  /**
+   * Check if Firefox version is >= 133 (required for ML API)
+   * @returns The Firefox version number, or null if unable to determine
+   */
+  private async checkFirefoxVersion(): Promise<number | null> {
+    if (this.cachedFirefoxVersion !== null) {
+      return this.cachedFirefoxVersion;
+    }
+
+    try {
+      const browserInfo = await browser.runtime.getBrowserInfo();
+      // Parse version like "133.0" to get 133
+      const versionMatch = browserInfo.version.match(/^(\d+)/);
+      if (versionMatch) {
+        this.cachedFirefoxVersion = parseInt(versionMatch[1], 10);
+        return this.cachedFirefoxVersion;
+      }
+    } catch (error) {
+      console.error("Failed to get Firefox version:", error);
+    }
+    return null;
+  }
+
+  /**
+   * Check if ML API is available (Firefox 133+)
+   */
+  private async checkMlApiAvailable(): Promise<void> {
+    const version = await this.checkFirefoxVersion();
+    if (version === null) {
+      throw new Error("Unable to determine Firefox version. ML API requires Firefox 133 or later.");
+    }
+    if (version < 133) {
+      throw new Error(`Firefox ML API requires Firefox 133 or later. Current version: ${version}`);
+    }
+  }
+
+  private async summarizePage(
+    correlationId: string,
+    tabId: number,
+    maxLength?: number
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    // Get tab content
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error("Domain in tab URL is in the deny list");
+    }
+    await this.checkForUrlPermission(tab.url);
+
+    // Get page content
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function () {
+          let text = document.body.innerText;
+          // Clean up text: remove extra whitespace, newlines
+          text = text.replace(/\\s+/g, ' ').trim();
+          return text;
+        })();
+      `,
+    });
+
+    const pageText = results[0] || "";
+
+    if (!pageText) {
+      await this.client.sendResourceToServer({
+        resource: "page-summarized",
+        correlationId,
+        summary: "No content available to summarize.",
+        tabId,
+      });
+      return;
+    }
+
+    let summary: string;
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.summarizeText === "function") {
+      try {
+        const options: any = {};
+        if (maxLength) {
+          options.maxLength = maxLength;
+        }
+        summary = await (browser as any).ml.summarizeText(pageText, options);
+      } catch (mlError) {
+        console.error("ML summarizeText failed, using fallback:", mlError);
+        // Fallback: extract first few paragraphs
+        summary = this.fallbackSummarize(pageText, maxLength || 500);
+      }
+    } else {
+      // Fallback: use simple extraction
+      summary = this.fallbackSummarize(pageText, maxLength || 500);
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "page-summarized",
+      correlationId,
+      summary,
+      tabId,
+    });
+  }
+
+  /**
+   * Fallback summarization using text extraction
+   */
+  private fallbackSummarize(text: string, maxLength: number): string {
+    // Split into sentences and take first few until we reach maxLength
+    const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 0);
+    let summary = "";
+    for (const sentence of sentences) {
+      const trimmed = sentence.trim();
+      if (summary.length + trimmed.length + 1 <= maxLength) {
+        summary += (summary ? ". " : "") + trimmed;
+      } else {
+        break;
+      }
+    }
+    return summary + ".";
+  }
+
+  private async classifyText(
+    correlationId: string,
+    text: string,
+    categories: string[]
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    let results: { category: string; confidence: number }[];
+    let category: string;
+    let confidence: number;
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.classifyText === "function") {
+      try {
+        const mlResults = await (browser as any).ml.classifyText(text, categories);
+        results = mlResults.map((r: any) => ({
+          category: r.category,
+          confidence: r.confidence,
+        }));
+      } catch (mlError) {
+        console.error("ML classifyText failed, using fallback:", mlError);
+        results = this.fallbackClassify(text, categories);
+      }
+    } else {
+      // Fallback: keyword-based classification
+      results = this.fallbackClassify(text, categories);
+    }
+
+    // Get top result
+    const topResult = results.sort((a, b) => b.confidence - a.confidence)[0];
+    category = topResult?.category || categories[0];
+    confidence = topResult?.confidence || 0;
+
+    await this.client.sendResourceToServer({
+      resource: "text-classified",
+      correlationId,
+      category,
+      confidence,
+      allResults: results,
+    });
+  }
+
+  /**
+   * Fallback classification using keyword heuristics
+   */
+  private fallbackClassify(
+    text: string,
+    categories: string[]
+  ): Array<{ category: string; confidence: number }> {
+    const textLower = text.toLowerCase();
+    const results: Array<{ category: string; confidence: number }> = [];
+
+    for (const category of categories) {
+      // Simple keyword matching
+      const categoryKeywords: Record<string, string[]> = {
+        "positive": ["good", "great", "excellent", "amazing", "wonderful", "best", "love", "like", "happy", "awesome"],
+        "negative": ["bad", "terrible", "awful", "worst", "hate", "dislike", "sad", "angry", "horrible", "poor"],
+        "neutral": ["okay", "fine", "average", "normal", "standard", "regular", "typical"],
+        "technical": ["code", "software", "computer", "program", "algorithm", "system", "data", "api", "function"],
+        "news": ["report", "breaking", "according to", "sources", "official", "announced", "government", "policy"],
+        "sports": ["game", "team", "player", "score", "match", "won", "lost", "championship", "league"],
+        "entertainment": ["movie", "music", "film", "show", "actor", "celebrity", "star", "song", "album"],
+      };
+
+      const keywords = categoryKeywords[category.toLowerCase()] || [category.toLowerCase()];
+      let matchCount = 0;
+      for (const keyword of keywords) {
+        if (textLower.includes(keyword)) {
+          matchCount++;
+        }
+      }
+
+      const confidence = matchCount > 0 ? Math.min(matchCount / keywords.length, 1) : 0.1;
+      results.push({ category, confidence });
+    }
+
+    // If no matches, return low confidence for first category
+    if (results.every(r => r.confidence < 0.1)) {
+      results[0].confidence = 0.3;
+    }
+
+    return results;
+  }
+
+  private async answerQuestion(
+    correlationId: string,
+    context: string,
+    question: string
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    let answer: string;
+    let confidence: number | undefined;
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.answerQuestion === "function") {
+      try {
+        const result = await (browser as any).ml.answerQuestion(context, question);
+        answer = result.answer;
+        confidence = result.confidence;
+      } catch (mlError) {
+        console.error("ML answerQuestion failed:", mlError);
+        throw new Error("ML answer-question feature is not available in this Firefox build. Firefox 133+ with ML API support required.");
+      }
+    } else {
+      // No fallback - ML API required for Q&A
+      throw new Error("ML answer-question feature requires Firefox 133+ with ML API support. The ML API is not available in this Firefox build.");
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "question-answered",
+      correlationId,
+      answer,
+      confidence,
+    });
+  }
+
+  private async extractEntities(
+    correlationId: string,
+    text: string,
+    entityTypes?: string[]
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    let entities: Array<{ text: string; type: string; confidence?: number }>;
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.extractEntities === "function") {
+      try {
+        const mlEntities = await (browser as any).ml.extractEntities(text, entityTypes);
+        entities = mlEntities.map((e: any) => ({
+          text: e.text,
+          type: e.type,
+          confidence: e.confidence,
+        }));
+      } catch (mlError) {
+        console.error("ML extractEntities failed, using fallback:", mlError);
+        entities = this.fallbackExtractEntities(text, entityTypes);
+      }
+    } else {
+      // Fallback: regex-based entity extraction
+      entities = this.fallbackExtractEntities(text, entityTypes);
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "entities-extracted",
+      correlationId,
+      entities,
+    });
+  }
+
+  /**
+   * Fallback entity extraction using regex patterns
+   */
+  private fallbackExtractEntities(
+    text: string,
+    entityTypes?: string[]
+  ): Array<{ text: string; type: string; confidence?: number }> {
+    const entities: Array<{ text: string; type: string; confidence?: number }> = [];
+    const types = entityTypes || ["person", "location", "organization", "date", "email"];
+
+    // Regex patterns for entity types
+    const patterns: Record<string, RegExp> = {
+      person: /\b[A-Z][a-z]+ [A-Z][a-z]+\b/g,
+      location: /\b[A-Z][a-z]+ (Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Court|Ct|Way|Place|Pl)\b|\b[A-Z][a-z]+, [A-Z]{2}\b/g,
+      organization: /\b[A-Z][a-z]+ (Inc|Corp|LLC|Ltd|Company|Co|Technologies|Tech|Solutions|Systems|Group|Partners)\b/g,
+      date: /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b|\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}\b|\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/g,
+      email: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g,
+    };
+
+    for (const type of types) {
+      if (patterns[type]) {
+        const matches = text.match(patterns[type]);
+        if (matches) {
+          for (const match of matches) {
+            // Avoid duplicates
+            if (!entities.some(e => e.text === match)) {
+              entities.push({
+                text: match,
+                type,
+                confidence: 0.7, // Lower confidence for regex-based extraction
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return entities;
+  }
+
+  private async translateText(
+    correlationId: string,
+    text: string,
+    targetLanguage: string,
+    sourceLanguage?: string
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    let translatedText: string;
+    let detectedSourceLanguage = sourceLanguage || "auto";
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.translate === "function") {
+      try {
+        const options: any = {
+          from: sourceLanguage || "auto",
+          to: targetLanguage,
+        };
+        const result = await (browser as any).ml.translate(text, options);
+        translatedText = result.translatedText;
+        if (result.detectedLanguage) {
+          detectedSourceLanguage = result.detectedLanguage;
+        }
+      } catch (mlError) {
+        console.error("ML translate failed:", mlError);
+        throw new Error("ML translate-text feature is not available in this Firefox build. Firefox 133+ with ML API support required.");
+      }
+    } else {
+      // No fallback - ML API required for translation
+      throw new Error("ML translate-text feature requires Firefox 133+ with ML API support. The ML API is not available in this Firefox build.");
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "text-translated",
+      correlationId,
+      translatedText,
+      sourceLanguage: detectedSourceLanguage,
+      targetLanguage,
     });
   }
 }

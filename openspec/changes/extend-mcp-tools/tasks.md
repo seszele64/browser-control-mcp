@@ -56,15 +56,15 @@
 
 ## 6. Priority 5: ML API - Local AI (5 tools)
 
-- [ ] 6.1 Add Firefox version checking for ML API availability
-- [ ] 6.2 Implement summarize-page command in extension
-- [ ] 6.3 Implement classify-text command in extension
-- [ ] 6.4 Implement answer-question command in extension
-- [ ] 6.5 Implement extract-entities command in extension
-- [ ] 6.6 Implement translate-text command in extension
-- [ ] 6.7 Add Zod schemas for all 5 ML tools in mcp-server/server.ts
-- [ ] 6.8 Add command dispatch for ML commands in mcp-server/browser-api.ts
-- [ ] 6.9 Add graceful error handling for Firefox versions < 133
+- [x] 6.1 Add Firefox version checking for ML API availability
+- [x] 6.2 Implement summarize-page command in extension
+- [x] 6.3 Implement classify-text command in extension
+- [x] 6.4 Implement answer-question command in extension
+- [x] 6.5 Implement extract-entities command in extension
+- [x] 6.6 Implement translate-text command in extension
+- [x] 6.7 Add Zod schemas for all 5 ML tools in mcp-server/server.ts
+- [x] 6.8 Add command dispatch for ML commands in mcp-server/browser-api.ts
+- [x] 6.9 Add graceful error handling for Firefox versions < 133
 
 ## 7. Priority 6: Network Monitoring (4 tools)
 

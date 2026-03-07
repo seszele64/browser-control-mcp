@@ -9,7 +9,9 @@
         "history",
         "storage",
         "scripting",
-        "commands"
+        "commands",
+        "windows",
+        "ml"
     ],
     "optional_permissions": [
         "*://*/*",

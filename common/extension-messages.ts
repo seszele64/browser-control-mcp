@@ -225,6 +225,39 @@ export interface WindowCreatedWithTabsExtensionMessage extends ExtensionMessageB
   tabIds: number[];
 }
 
+// ============ Phase 6: ML API Extension Messages ============
+
+export interface PageSummarizedExtensionMessage extends ExtensionMessageBase {
+  resource: "page-summarized";
+  summary: string;
+  tabId: number;
+}
+
+export interface TextClassifiedExtensionMessage extends ExtensionMessageBase {
+  resource: "text-classified";
+  category: string;
+  confidence: number;
+  allResults: Array<{ category: string; confidence: number }>;
+}
+
+export interface QuestionAnsweredExtensionMessage extends ExtensionMessageBase {
+  resource: "question-answered";
+  answer: string;
+  confidence?: number;
+}
+
+export interface EntitiesExtractedExtensionMessage extends ExtensionMessageBase {
+  resource: "entities-extracted";
+  entities: Array<{ text: string; type: string; confidence?: number }>;
+}
+
+export interface TextTranslatedExtensionMessage extends ExtensionMessageBase {
+  resource: "text-translated";
+  translatedText: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -259,7 +292,13 @@ export type ExtensionMessage =
   | TabNavigatedForwardExtensionMessage
   | TabPrintedExtensionMessage
   | MultipleTabsSelectedExtensionMessage
-  | WindowCreatedWithTabsExtensionMessage;
+  | WindowCreatedWithTabsExtensionMessage
+  // ML API
+  | PageSummarizedExtensionMessage
+  | TextClassifiedExtensionMessage
+  | QuestionAnsweredExtensionMessage
+  | EntitiesExtractedExtensionMessage
+  | TextTranslatedExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

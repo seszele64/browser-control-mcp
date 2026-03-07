@@ -232,6 +232,39 @@ export interface MoveTabToWindowServerMessage extends ServerMessageBase {
   index?: number;
 }
 
+// ============ Phase 6: ML API Command Types ============
+
+export interface SummarizePageServerMessage extends ServerMessageBase {
+  cmd: "summarize-page";
+  tabId: number;
+  maxLength?: number;
+}
+
+export interface ClassifyTextServerMessage extends ServerMessageBase {
+  cmd: "classify-text";
+  text: string;
+  categories: string[];
+}
+
+export interface AnswerQuestionServerMessage extends ServerMessageBase {
+  cmd: "answer-question";
+  context: string;
+  question: string;
+}
+
+export interface ExtractEntitiesServerMessage extends ServerMessageBase {
+  cmd: "extract-entities";
+  text: string;
+  entityTypes?: string[];
+}
+
+export interface TranslateTextServerMessage extends ServerMessageBase {
+  cmd: "translate-text";
+  text: string;
+  targetLanguage: string;
+  sourceLanguage?: string;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -268,6 +301,12 @@ export type ServerMessage =
   | UpdateWindowServerMessage
   | CloseWindowServerMessage
   | MoveTabToWindowServerMessage
-  | SelectMultipleTabsServerMessage;
+  | SelectMultipleTabsServerMessage
+  // ML API
+  | SummarizePageServerMessage
+  | ClassifyTextServerMessage
+  | AnswerQuestionServerMessage
+  | ExtractEntitiesServerMessage
+  | TranslateTextServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

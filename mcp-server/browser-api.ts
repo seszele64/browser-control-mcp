@@ -500,6 +500,67 @@ export class BrowserAPI {
     return { success: true };
   }
 
+  // ============ Phase 6: ML API ============
+
+  async summarizePage(tabId: number, maxLength?: number): Promise<{ summary: string; tabId: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "summarize-page",
+      tabId,
+      maxLength,
+    });
+    const message = await this.waitForResponse(correlationId, "page-summarized");
+    return { summary: message.summary, tabId: message.tabId };
+  }
+
+  async classifyText(text: string, categories: string[]): Promise<{ category: string; confidence: number; allResults: Array<{ category: string; confidence: number }> }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "classify-text",
+      text,
+      categories,
+    });
+    const message = await this.waitForResponse(correlationId, "text-classified");
+    return { 
+      category: message.category, 
+      confidence: message.confidence, 
+      allResults: message.allResults 
+    };
+  }
+
+  async answerQuestion(context: string, question: string): Promise<{ answer: string; confidence?: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "answer-question",
+      context,
+      question,
+    });
+    const message = await this.waitForResponse(correlationId, "question-answered");
+    return { answer: message.answer, confidence: message.confidence };
+  }
+
+  async extractEntities(text: string, entityTypes?: string[]): Promise<{ entities: Array<{ text: string; type: string; confidence?: number }> }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-entities",
+      text,
+      entityTypes,
+    });
+    const message = await this.waitForResponse(correlationId, "entities-extracted");
+    return { entities: message.entities };
+  }
+
+  async translateText(text: string, targetLanguage: string, sourceLanguage?: string): Promise<{ translatedText: string; sourceLanguage: string; targetLanguage: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "translate-text",
+      text,
+      targetLanguage,
+      sourceLanguage,
+    });
+    const message = await this.waitForResponse(correlationId, "text-translated");
+    return { 
+      translatedText: message.translatedText, 
+      sourceLanguage: message.sourceLanguage, 
+      targetLanguage: message.targetLanguage 
+    };
+  }
+
   private createSignature(payload: string): string {
     if (!this.sharedSecret) {
       throw new Error("Shared secret not initialized");

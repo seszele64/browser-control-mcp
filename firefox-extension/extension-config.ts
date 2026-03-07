@@ -183,6 +183,32 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "move-tab-to-window",
     name: "Move Tab to Window",
     description: "Allows the MCP server to move tabs between windows"
+  },
+  // ML API Tools
+  {
+    id: "ml-summarize-page",
+    name: "ML Summarize Page",
+    description: "Uses Firefox ML API to summarize web page content using local AI"
+  },
+  {
+    id: "ml-classify-text",
+    name: "ML Classify Text",
+    description: "Uses Firefox ML API to classify text into categories using local AI"
+  },
+  {
+    id: "ml-answer-question",
+    name: "ML Answer Question",
+    description: "Uses Firefox ML API to answer questions based on context using local AI"
+  },
+  {
+    id: "ml-extract-entities",
+    name: "ML Extract Entities",
+    description: "Uses Firefox ML API to extract named entities from text using local AI"
+  },
+  {
+    id: "ml-translate-text",
+    name: "ML Translate Text",
+    description: "Uses Firefox ML API to translate text using local AI"
   }
 ];
 
@@ -226,6 +252,12 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "update-window": "update-browser-window",
   "close-window": "close-browser-window",
   "move-tab-to-window": "move-tab-to-window",
+  // ML API Commands
+  "summarize-page": "ml-summarize-page",
+  "classify-text": "ml-classify-text",
+  "answer-question": "ml-answer-question",
+  "extract-entities": "ml-extract-entities",
+  "translate-text": "ml-translate-text",
 };
 
 // Storage schema for tool settings

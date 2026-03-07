@@ -802,6 +802,195 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 6: ML API Tools (5 tools) ============
+
+mcpServer.tool(
+  "ml-summarize-page",
+  "Summarize web page content using Firefox's local ML API (Firefox 133+). This uses on-device AI to generate a summary of the page content.",
+  {
+    tabId: z.number().describe("The ID of the tab to summarize"),
+    maxLength: z.number().min(10).max(500).optional().describe("Maximum length of summary (default: 500 characters)"),
+  },
+  async ({ tabId, maxLength }) => {
+    try {
+      const result = await browserApi.summarizePage(tabId, maxLength);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Summary of tab ${tabId}:\n\n${result.summary}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "ml-classify-text",
+  "Classify text into categories using Firefox's local ML API (Firefox 133+). Uses on-device AI for text classification.",
+  {
+    text: z.string().describe("The text to classify"),
+    categories: z.array(z.string()).min(2).describe("List of categories to classify into (minimum 2)"),
+  },
+  async ({ text, categories }) => {
+    try {
+      const result = await browserApi.classifyText(text, categories);
+      const resultsText = result.allResults
+        .sort((a, b) => b.confidence - a.confidence)
+        .map(r => `${r.category}: ${(r.confidence * 100).toFixed(1)}%`)
+        .join(", ");
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Classification: ${result.category} (${(result.confidence * 100).toFixed(1)}% confidence)\nAll results: ${resultsText}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "ml-answer-question",
+  "Answer a question based on context using Firefox's local ML API (Firefox 133+). Uses on-device AI for question answering.",
+  {
+    context: z.string().describe("The context text to base the answer on"),
+    question: z.string().describe("The question to answer"),
+  },
+  async ({ context, question }) => {
+    try {
+      const result = await browserApi.answerQuestion(context, question);
+      const confidenceText = result.confidence ? ` (${(result.confidence * 100).toFixed(1)}% confidence)` : "";
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Answer${confidenceText}: ${result.answer}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "ml-extract-entities",
+  "Extract named entities from text using Firefox's local ML API (Firefox 133+). Supports person, location, organization, date, and email entity types.",
+  {
+    text: z.string().describe("The text to extract entities from"),
+    entityTypes: z.array(z.enum(["person", "location", "organization", "date", "email"])).optional().describe("Types of entities to extract"),
+  },
+  async ({ text, entityTypes }) => {
+    try {
+      const result = await browserApi.extractEntities(text, entityTypes);
+      if (result.entities.length === 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "No entities found in the text.",
+            },
+          ],
+        };
+      }
+      // Group entities by type
+      const entitiesByType: Record<string, string[]> = {};
+      for (const entity of result.entities) {
+        if (!entitiesByType[entity.type]) {
+          entitiesByType[entity.type] = [];
+        }
+        entitiesByType[entity.type].push(entity.text);
+      }
+      const entitiesText = Object.entries(entitiesByType)
+        .map(([type, entities]) => `${type}: ${entities.join(", ")}`)
+        .join("\n");
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Extracted entities:\n${entitiesText}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "ml-translate-text",
+  "Translate text using Firefox's local ML API (Firefox 133+). Uses on-device AI for translation.",
+  {
+    text: z.string().describe("The text to translate"),
+    targetLanguage: z.string().length(2).describe("Target language code (2-character ISO 639-1 code, e.g., 'es', 'fr', 'de')"),
+    sourceLanguage: z.string().length(2).optional().describe("Source language code (2-character ISO 639-1 code, leave empty for auto-detect)"),
+  },
+  async ({ text, targetLanguage, sourceLanguage }) => {
+    try {
+      const result = await browserApi.translateText(text, targetLanguage, sourceLanguage);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Translation (${result.sourceLanguage} -> ${result.targetLanguage}):\n${result.translatedText}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);
