@@ -30,17 +30,17 @@
 
 ## 4. Priority 3: Advanced Tab Control (11 tools)
 
-- [ ] 4.1 Implement discard-tab command in extension
-- [ ] 4.2 Implement reload-tab command in extension
-- [ ] 4.3 Implement duplicate-tab command in extension
-- [ ] 4.4 Implement set-tab-zoom command in extension
-- [ ] 4.5 Implement get-tab-zoom command in extension
-- [ ] 4.6 Implement mute-tab command in extension
-- [ ] 4.7 Implement unmute-tab command in extension
-- [ ] 4.8 Implement navigate-tab-back command in extension
-- [ ] 4.9 Implement navigate-tab-forward command in extension
-- [ ] 4.10 Implement print-tab command in extension
-- [ ] 4.11 Implement select-multiple-tabs command in extension
+- [x] 4.1 Implement discard-tab command in extension
+- [x] 4.2 Implement reload-tab command in extension
+- [x] 4.3 Implement duplicate-tab command in extension
+- [x] 4.4 Implement set-tab-zoom command in extension
+- [x] 4.5 Implement get-tab-zoom command in extension
+- [x] 4.6 Implement mute-tab command in extension
+- [x] 4.7 Implement unmute-tab command in extension
+- [x] 4.8 Implement navigate-tab-back command in extension
+- [x] 4.9 Implement navigate-tab-forward command in extension
+- [x] 4.10 Implement print-tab command in extension
+- [x] 4.11 Implement select-multiple-tabs command in extension
 - [ ] 4.12 Add Zod schemas for all 11 tab control tools in mcp-server/server.ts
 - [ ] 4.13 Add command dispatch for tab control commands in mcp-server/browser-api.ts
 

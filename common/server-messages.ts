@@ -122,6 +122,73 @@ export interface ListRegisteredShortcutsServerMessage extends ServerMessageBase 
   cmd: "list-registered-shortcuts";
 }
 
+// Advanced Tab Control Command Types
+
+export interface DiscardTabServerMessage extends ServerMessageBase {
+  cmd: "discard-tab";
+  tabId: number;
+}
+
+export interface ReloadTabServerMessage extends ServerMessageBase {
+  cmd: "reload-tab";
+  tabId: number;
+  bypassCache?: boolean;
+}
+
+export interface DuplicateTabServerMessage extends ServerMessageBase {
+  cmd: "duplicate-tab";
+  tabId: number;
+}
+
+export interface SetTabZoomServerMessage extends ServerMessageBase {
+  cmd: "set-tab-zoom";
+  tabId: number;
+  zoomFactor: number;
+}
+
+export interface GetTabZoomServerMessage extends ServerMessageBase {
+  cmd: "get-tab-zoom";
+  tabId: number;
+}
+
+export interface MuteTabServerMessage extends ServerMessageBase {
+  cmd: "mute-tab";
+  tabId: number;
+}
+
+export interface UnmuteTabServerMessage extends ServerMessageBase {
+  cmd: "unmute-tab";
+  tabId: number;
+}
+
+export interface NavigateTabBackServerMessage extends ServerMessageBase {
+  cmd: "navigate-tab-back";
+  tabId: number;
+}
+
+export interface NavigateTabForwardServerMessage extends ServerMessageBase {
+  cmd: "navigate-tab-forward";
+  tabId: number;
+}
+
+export interface PrintTabServerMessage extends ServerMessageBase {
+  cmd: "print-tab";
+  tabId: number;
+  printOptions?: {
+    silent?: boolean;
+    printBackground?: boolean;
+    horizontal?: boolean;
+    shrinkToFit?: boolean;
+    scope?: "content" | "selection";
+  };
+}
+
+export interface SelectMultipleTabsServerMessage extends ServerMessageBase {
+  cmd: "select-multiple-tabs";
+  tabIds: number[];
+  activeTabId?: number;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -140,6 +207,18 @@ export type ServerMessage =
   | ExtractElementAttributeServerMessage
   | SimulateKeypressServerMessage
   | RegisterKeyboardShortcutServerMessage
-  | ListRegisteredShortcutsServerMessage;
+  | ListRegisteredShortcutsServerMessage
+  // Advanced Tab Control
+  | DiscardTabServerMessage
+  | ReloadTabServerMessage
+  | DuplicateTabServerMessage
+  | SetTabZoomServerMessage
+  | GetTabZoomServerMessage
+  | MuteTabServerMessage
+  | UnmuteTabServerMessage
+  | NavigateTabBackServerMessage
+  | NavigateTabForwardServerMessage
+  | PrintTabServerMessage
+  | SelectMultipleTabsServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

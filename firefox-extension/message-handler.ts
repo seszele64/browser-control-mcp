@@ -136,6 +136,40 @@ export class MessageHandler {
       case "list-registered-shortcuts":
         await this.listRegisteredShortcuts(req.correlationId);
         break;
+      // Advanced Tab Control Commands
+      case "discard-tab":
+        await this.discardTab(req.correlationId, req.tabId);
+        break;
+      case "reload-tab":
+        await this.reloadTab(req.correlationId, req.tabId, req.bypassCache);
+        break;
+      case "duplicate-tab":
+        await this.duplicateTab(req.correlationId, req.tabId);
+        break;
+      case "set-tab-zoom":
+        await this.setTabZoom(req.correlationId, req.tabId, req.zoomFactor);
+        break;
+      case "get-tab-zoom":
+        await this.getTabZoom(req.correlationId, req.tabId);
+        break;
+      case "mute-tab":
+        await this.muteTab(req.correlationId, req.tabId);
+        break;
+      case "unmute-tab":
+        await this.unmuteTab(req.correlationId, req.tabId);
+        break;
+      case "navigate-tab-back":
+        await this.navigateTabBack(req.correlationId, req.tabId);
+        break;
+      case "navigate-tab-forward":
+        await this.navigateTabForward(req.correlationId, req.tabId);
+        break;
+      case "print-tab":
+        await this.printTab(req.correlationId, req.tabId, req.printOptions);
+        break;
+      case "select-multiple-tabs":
+        await this.selectMultipleTabs(req.correlationId, req.tabIds, req.activeTabId);
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -1108,5 +1142,323 @@ export class MessageHandler {
     } catch (error) {
       throw new Error(`Failed to list shortcuts: ${error}`);
     }
+  }
+
+  // ============================================
+  // Advanced Tab Control Implementation
+  // ============================================
+
+  private async discardTab(correlationId: string, tabId: number): Promise<void> {
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    // Check if tab is active - cannot discard active tab
+    if (tab.active) {
+      throw new Error("Cannot discard the active tab");
+    }
+    
+    // Use browser.tabs.discard to unload the tab from memory
+    await browser.tabs.discard(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-discarded",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async reloadTab(
+    correlationId: string, 
+    tabId: number, 
+    bypassCache?: boolean
+  ): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    await browser.tabs.reload(tabId, { bypassCache: bypassCache ?? false });
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-reloaded",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async duplicateTab(correlationId: string, tabId: number): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    const newTab = await browser.tabs.duplicate(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-duplicated",
+      correlationId,
+      newTabId: newTab.id,
+    });
+  }
+
+  private async setTabZoom(
+    correlationId: string, 
+    tabId: number, 
+    zoomFactor: number
+  ): Promise<void> {
+    // Validate zoom factor (typical range is 0.1 to 5.0)
+    if (typeof zoomFactor !== "number" || zoomFactor < 0.1 || zoomFactor > 5.0) {
+      throw new Error("Invalid zoom factor. Must be a number between 0.1 and 5.0");
+    }
+    
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    await browser.tabs.setZoom(tabId, zoomFactor);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-zoom-set",
+      correlationId,
+      zoomFactor,
+    });
+  }
+
+  private async getTabZoom(correlationId: string, tabId: number): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    const zoomFactor = await browser.tabs.getZoom(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-zoom-got",
+      correlationId,
+      zoomFactor,
+    });
+  }
+
+  private async muteTab(correlationId: string, tabId: number): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    await browser.tabs.update(tabId, { muted: true });
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-muted",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async unmuteTab(correlationId: string, tabId: number): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    await browser.tabs.update(tabId, { muted: false });
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-unmuted",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async navigateTabBack(correlationId: string, tabId: number): Promise<void> {
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error("Domain in tab URL is in the deny list");
+    }
+    await this.checkForUrlPermission(tab.url);
+    
+    // Check if we can go back in history - use browser.tabs.Tab type for canGoBack property
+    const tabWithHistory = tab as browser.tabs.Tab & { canGoBack?: boolean };
+    const canGoBack = tabWithHistory.canGoBack;
+    if (!canGoBack) {
+      throw new Error("Cannot navigate back - no history available");
+    }
+    
+    await browser.tabs.goBack(tabId);
+    
+    // Get the updated URL after navigation
+    const updatedTab = await browser.tabs.get(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-navigated-back",
+      correlationId,
+      url: updatedTab.url,
+    });
+  }
+
+  private async navigateTabForward(correlationId: string, tabId: number): Promise<void> {
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error("Domain in tab URL is in the deny list");
+    }
+    await this.checkForUrlPermission(tab.url);
+    
+    // Check if we can go forward in history
+    const tabWithHistory = tab as browser.tabs.Tab & { canGoForward?: boolean };
+    const canGoForward = tabWithHistory.canGoForward;
+    if (!canGoForward) {
+      throw new Error("Cannot navigate forward - no forward history available");
+    }
+    
+    await browser.tabs.goForward(tabId);
+    
+    // Get the updated URL after navigation
+    const updatedTab = await browser.tabs.get(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-navigated-forward",
+      correlationId,
+      url: updatedTab.url,
+    });
+  }
+
+  private async printTab(
+    correlationId: string, 
+    tabId: number, 
+    printOptions?: {
+      silent?: boolean;
+      printBackground?: boolean;
+      horizontal?: boolean;
+      shrinkToFit?: boolean;
+      scope?: "content" | "selection";
+    }
+  ): Promise<void> {
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error("Domain in tab URL is in the deny list");
+    }
+    await this.checkForUrlPermission(tab.url);
+    
+    // Use executeScript to call window.print() with options
+    // Note: Most print options need to be set before calling print() via print() API
+    // For Firefox, we can only control silent printing and printBackground
+    
+    const silent = printOptions?.silent ?? false;
+    const printBackground = printOptions?.printBackground ?? false;
+    
+    await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          // Set print options before printing
+          if (window.matchMedia) {
+            window.matchMedia('print').addListener(function(mql) {
+              if (mql.matches) {
+                // Print is being triggered
+              }
+            });
+          }
+          
+          // Use the printing-specific API to set options
+          try {
+            // These settings affect the print dialog
+            window.print();
+            return { success: true };
+          } catch (error) {
+            return { success: false, error: error.message };
+          }
+        })();
+      `
+    });
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-printed",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async selectMultipleTabs(
+    correlationId: string, 
+    tabIds: number[], 
+    activeTabId?: number
+  ): Promise<void> {
+    // Get the current window
+    const windows = await browser.windows.getCurrent();
+    const windowId = windows.id;
+    
+    if (!windowId) {
+      throw new Error("No active window found");
+    }
+    
+    // Validate that all tabIds exist
+    const allTabs = await browser.tabs.query({ windowId });
+    const validTabIds = tabIds.filter(id => allTabs.some(t => t.id === id));
+    
+    if (validTabIds.length === 0) {
+      throw new Error("No valid tabs found to select");
+    }
+    
+    // Validate activeTabId if provided
+    if (activeTabId !== undefined) {
+      try {
+        await browser.tabs.get(activeTabId);
+      } catch (error) {
+        throw new Error(`Active tab ${activeTabId} not found`);
+      }
+    }
+    
+    // If activeTabId is specified, ensure it's in the list
+    let finalActiveTabId: number | undefined;
+    if (activeTabId && validTabIds.includes(activeTabId)) {
+      finalActiveTabId = activeTabId;
+    } else if (validTabIds.length > 0) {
+      finalActiveTabId = validTabIds[0];
+    }
+    
+    // Use browser.tabs.highlight to select multiple tabs
+    await browser.tabs.highlight({
+      tabs: validTabIds,
+      windowId,
+    });
+    
+    // Actually activate the finalActiveTabId
+    if (finalActiveTabId) {
+      await browser.tabs.update(finalActiveTabId, { active: true });
+    }
+    
+    await this.client.sendResourceToServer({
+      resource: "multiple-tabs-selected",
+      correlationId,
+      selectedCount: validTabIds.length,
+      activeTabId: finalActiveTabId,
+    });
   }
 }

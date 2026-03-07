@@ -101,6 +101,62 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "list-registered-shortcuts",
     name: "List Registered Shortcuts",
     description: "Allows the MCP server to list all registered keyboard shortcuts"
+  },
+  // Advanced Tab Control Tools
+  {
+    id: "discard-browser-tab",
+    name: "Discard Browser Tab",
+    description: "Allows the MCP server to discard (unload from memory) browser tabs"
+  },
+  {
+    id: "reload-browser-tab",
+    name: "Reload Browser Tab",
+    description: "Allows the MCP server to reload browser tabs"
+  },
+  {
+    id: "duplicate-browser-tab",
+    name: "Duplicate Browser Tab",
+    description: "Allows the MCP server to duplicate browser tabs"
+  },
+  {
+    id: "set-tab-zoom",
+    name: "Set Tab Zoom",
+    description: "Allows the MCP server to set zoom level for browser tabs"
+  },
+  {
+    id: "get-tab-zoom",
+    name: "Get Tab Zoom",
+    description: "Allows the MCP server to get zoom level for browser tabs"
+  },
+  {
+    id: "mute-browser-tab",
+    name: "Mute Browser Tab",
+    description: "Allows the MCP server to mute audio in browser tabs"
+  },
+  {
+    id: "unmute-browser-tab",
+    name: "Unmute Browser Tab",
+    description: "Allows the MCP server to unmute audio in browser tabs"
+  },
+  {
+    id: "navigate-tab-back",
+    name: "Navigate Tab Back",
+    description: "Allows the MCP server to navigate back in browser tab history"
+  },
+  {
+    id: "navigate-tab-forward",
+    name: "Navigate Tab Forward",
+    description: "Allows the MCP server to navigate forward in browser tab history"
+  },
+  {
+    id: "print-browser-tab",
+    name: "Print Browser Tab",
+    description: "Allows the MCP server to print browser tabs"
+  },
+  {
+    id: "select-multiple-tabs",
+    name: "Select Multiple Tabs",
+    description: "Allows the MCP server to select/highlight multiple tabs at once"
   }
 ];
 
@@ -126,6 +182,18 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   // Keyboard Shortcuts Commands
   "register-keyboard-shortcut": "register-keyboard-shortcut",
   "list-registered-shortcuts": "list-registered-shortcuts",
+  // Advanced Tab Control Commands
+  "discard-tab": "discard-browser-tab",
+  "reload-tab": "reload-browser-tab",
+  "duplicate-tab": "duplicate-browser-tab",
+  "set-tab-zoom": "set-tab-zoom",
+  "get-tab-zoom": "get-tab-zoom",
+  "mute-tab": "mute-browser-tab",
+  "unmute-tab": "unmute-browser-tab",
+  "navigate-tab-back": "navigate-tab-back",
+  "navigate-tab-forward": "navigate-tab-forward",
+  "print-tab": "print-browser-tab",
+  "select-multiple-tabs": "select-multiple-tabs",
 };
 
 // Storage schema for tool settings
