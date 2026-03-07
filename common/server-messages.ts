@@ -357,6 +357,35 @@ export interface DeleteBookmarkServerMessage extends ServerMessageBase {
   id: string;
 }
 
+// ============ Phase 11: Downloads Command Types ============
+
+export interface StartDownloadServerMessage extends ServerMessageBase {
+  cmd: "start-download";
+  url: string;
+  filename?: string;
+  saveAs?: boolean;
+  conflictAction?: "uniquify" | "overwrite" | "prompt";
+}
+
+export interface GetDownloadsServerMessage extends ServerMessageBase {
+  cmd: "get-downloads";
+  downloadId?: number;
+  query?: {
+    state?: "in_progress" | "interrupted" | "complete";
+    orderBy?: string;
+  };
+}
+
+export interface CancelDownloadServerMessage extends ServerMessageBase {
+  cmd: "cancel-download";
+  downloadId: number;
+}
+
+export interface OpenDownloadServerMessage extends ServerMessageBase {
+  cmd: "open-download";
+  downloadId: number;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -417,6 +446,11 @@ export type ServerMessage =
   | GetBookmarksServerMessage
   | SearchBookmarksServerMessage
   | UpdateBookmarkServerMessage
-  | DeleteBookmarkServerMessage;
+  | DeleteBookmarkServerMessage
+  // Downloads
+  | StartDownloadServerMessage
+  | GetDownloadsServerMessage
+  | CancelDownloadServerMessage
+  | OpenDownloadServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

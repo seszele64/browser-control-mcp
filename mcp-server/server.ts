@@ -1582,6 +1582,153 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 11: Downloads Tools (4 tools) ============
+
+mcpServer.tool(
+  "start-download",
+  "Start a download from a URL. Optionally specify filename, saveAs (shows save dialog), and conflictAction (uniquify, overwrite, or prompt).",
+  {
+    url: z.string().describe("URL to download"),
+    filename: z.string().optional().describe("Suggested filename for the download"),
+    saveAs: z.boolean().optional().describe("Show save dialog to let user choose location"),
+    conflictAction: z.enum(["uniquify", "overwrite", "prompt"]).optional().describe("Action when file exists"),
+  },
+  async ({ url, filename, saveAs, conflictAction }) => {
+    try {
+      const result = await browserApi.startDownload(url, filename, saveAs, conflictAction);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Started download:\nURL: ${result.download.url}\nFilename: ${result.download.filename}\nState: ${result.download.state}\nDownload ID: ${result.download.id}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "get-downloads",
+  "Get downloads from the browser. Optionally filter by download ID or query (state, orderBy).",
+  {
+    downloadId: z.number().optional().describe("Specific download ID to retrieve"),
+    query: z.object({
+      state: z.enum(["in_progress", "interrupted", "complete"]).optional().describe("Filter by download state"),
+      orderBy: z.string().optional().describe("Field to order by (e.g., 'startTime', '-startTime')"),
+    }).optional().describe("Query options for filtering downloads"),
+  },
+  async ({ downloadId, query }) => {
+    try {
+      const result = await browserApi.getDownloads(downloadId, query);
+      
+      if (result.downloads.length === 0) {
+        return {
+          content: [
+            { type: "text", text: "No downloads found" },
+          ],
+        };
+      }
+
+      const downloadTexts = result.downloads.map((d) => {
+        const progress = d.totalBytes > 0 
+          ? `${((d.bytesReceived / d.totalBytes) * 100).toFixed(1)}%`
+          : `${d.bytesReceived} bytes`;
+        return `ID: ${d.id} | ${d.filename}\nURL: ${d.url}\nState: ${d.state} | Progress: ${progress}`;
+      });
+
+      return {
+        content: [
+          { type: "text", text: `Downloads (${result.downloads.length}):` },
+          ...downloadTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "cancel-download",
+  "Cancel a download that is in progress. Only downloads with state 'in_progress' can be cancelled.",
+  {
+    downloadId: z.number().describe("ID of the download to cancel"),
+  },
+  async ({ downloadId }) => {
+    try {
+      const result = await browserApi.cancelDownload(downloadId);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Cancelled download ${result.downloadId}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "open-download",
+  "Open a downloaded file in the browser's download manager or the default application.",
+  {
+    downloadId: z.number().describe("ID of the download to open"),
+  },
+  async ({ downloadId }) => {
+    try {
+      const result = await browserApi.openDownload(downloadId);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Opened download ${result.downloadId}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);

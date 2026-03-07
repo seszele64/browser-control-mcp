@@ -320,6 +320,35 @@ export class MessageHandler {
           req.id
         );
         break;
+      // Download Commands
+      case "start-download":
+        await this.startDownload(
+          req.correlationId,
+          req.url,
+          req.filename,
+          req.saveAs,
+          req.conflictAction
+        );
+        break;
+      case "get-downloads":
+        await this.getDownloads(
+          req.correlationId,
+          req.downloadId,
+          req.query
+        );
+        break;
+      case "cancel-download":
+        await this.cancelDownload(
+          req.correlationId,
+          req.downloadId
+        );
+        break;
+      case "open-download":
+        await this.openDownload(
+          req.correlationId,
+          req.downloadId
+        );
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -2800,6 +2829,177 @@ export class MessageHandler {
       resource: "bookmark-deleted",
       correlationId,
       id,
+    });
+  }
+
+  // ============================================
+  // Downloads Implementation
+  // ============================================
+
+  private async startDownload(
+    correlationId: string,
+    url: string,
+    filename?: string,
+    saveAs?: boolean,
+    conflictAction?: "uniquify" | "overwrite" | "prompt"
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for starting a download");
+    }
+
+    // Build download options
+    const downloadOptions: browser.downloads.DownloadOptionsType = {
+      url,
+    };
+
+    if (filename) {
+      downloadOptions.filename = filename;
+    }
+    if (saveAs !== undefined) {
+      downloadOptions.saveAs = saveAs;
+    }
+    if (conflictAction) {
+      downloadOptions.conflictAction = conflictAction;
+    }
+
+    // Start the download
+    const downloadId = await browser.downloads.download(downloadOptions);
+
+    // Get the download info to return
+    const downloads = await browser.downloads.search({ id: downloadId });
+    const downloadInfo = downloads[0];
+
+    await this.client.sendResourceToServer({
+      resource: "download-started",
+      correlationId,
+      download: {
+        id: downloadInfo.id,
+        url: downloadInfo.url,
+        filename: downloadInfo.filename,
+        state: downloadInfo.state as "in_progress" | "interrupted" | "complete",
+        bytesReceived: downloadInfo.bytesReceived,
+        totalBytes: downloadInfo.totalBytes || 0,
+        startTime: downloadInfo.startTime,
+        endTime: downloadInfo.endTime,
+        exists: downloadInfo.exists,
+      },
+    });
+  }
+
+  private async getDownloads(
+    correlationId: string,
+    downloadId?: number,
+    query?: {
+      state?: "in_progress" | "interrupted" | "complete";
+      orderBy?: string;
+    }
+  ): Promise<void> {
+    // Build search query
+    const searchQuery: browser.downloads.DownloadQueryType = {};
+
+    if (downloadId) {
+      searchQuery.id = downloadId;
+    }
+    if (query) {
+      if (query.state) {
+        searchQuery.state = query.state;
+      }
+      if (query.orderBy) {
+        searchQuery.orderBy = [query.orderBy];
+      }
+    }
+
+    const downloads = await browser.downloads.search(searchQuery);
+
+    // Convert to our DownloadInfo format
+    const downloadInfos = downloads.map((d) => ({
+      id: d.id,
+      url: d.url,
+      filename: d.filename,
+      state: d.state as "in_progress" | "interrupted" | "complete",
+      bytesReceived: d.bytesReceived,
+      totalBytes: d.totalBytes || 0,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      exists: d.exists,
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "downloads-retrieved",
+      correlationId,
+      downloads: downloadInfos,
+    });
+  }
+
+  private async cancelDownload(
+    correlationId: string,
+    downloadId: number
+  ): Promise<void> {
+    // Validate downloadId
+    if (!downloadId || typeof downloadId !== "number") {
+      throw new Error("Download ID is required for cancelling a download");
+    }
+
+    // First, check the download state
+    const downloads = await browser.downloads.search({ id: downloadId });
+
+    if (downloads.length === 0) {
+      throw new Error(`Download with ID ${downloadId} not found`);
+    }
+
+    const downloadInfo = downloads[0];
+
+    // Only cancel if the download is in progress
+    if (downloadInfo.state !== "in_progress") {
+      throw new Error(
+        `Cannot cancel download ${downloadId}. Download state is "${downloadInfo.state}". Only downloads in "in_progress" state can be cancelled.`
+      );
+    }
+
+    // Cancel the download
+    await browser.downloads.cancel(downloadId);
+
+    await this.client.sendResourceToServer({
+      resource: "download-cancelled",
+      correlationId,
+      downloadId,
+      success: true,
+    });
+  }
+
+  private async openDownload(
+    correlationId: string,
+    downloadId: number
+  ): Promise<void> {
+    // Validate downloadId
+    if (!downloadId || typeof downloadId !== "number") {
+      throw new Error("Download ID is required for opening a download");
+    }
+
+    // Check if the download exists and is complete
+    const downloads = await browser.downloads.search({ id: downloadId });
+
+    if (downloads.length === 0) {
+      throw new Error(`Download with ID ${downloadId} not found`);
+    }
+
+    const downloadInfo = downloads[0];
+
+    // Check if the file exists
+    if (!downloadInfo.exists) {
+      throw new Error(
+        `Cannot open download ${downloadId}. The file no longer exists.`
+      );
+    }
+
+    // Open the download
+    await browser.downloads.open(downloadId);
+
+    await this.client.sendResourceToServer({
+      resource: "download-opened",
+      correlationId,
+      downloadId,
     });
   }
 }

@@ -376,6 +376,41 @@ export interface BookmarkDeletedExtensionMessage extends ExtensionMessageBase {
   id: string;
 }
 
+// ============ Phase 11: Downloads Extension Messages ============
+
+export interface DownloadInfo {
+  id: number;
+  url: string;
+  filename: string;
+  state: "in_progress" | "interrupted" | "complete";
+  bytesReceived: number;
+  totalBytes: number;
+  startTime: string;
+  endTime?: string;
+  exists?: boolean;
+}
+
+export interface DownloadStartedExtensionMessage extends ExtensionMessageBase {
+  resource: "download-started";
+  download: DownloadInfo;
+}
+
+export interface DownloadsRetrievedExtensionMessage extends ExtensionMessageBase {
+  resource: "downloads-retrieved";
+  downloads: DownloadInfo[];
+}
+
+export interface DownloadCancelledExtensionMessage extends ExtensionMessageBase {
+  resource: "download-cancelled";
+  downloadId: number;
+  success: boolean;
+}
+
+export interface DownloadOpenedExtensionMessage extends ExtensionMessageBase {
+  resource: "download-opened";
+  downloadId: number;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -434,7 +469,12 @@ export type ExtensionMessage =
   | BookmarksRetrievedExtensionMessage
   | BookmarksSearchResultsExtensionMessage
   | BookmarkUpdatedExtensionMessage
-  | BookmarkDeletedExtensionMessage;
+  | BookmarkDeletedExtensionMessage
+  // Downloads
+  | DownloadStartedExtensionMessage
+  | DownloadsRetrievedExtensionMessage
+  | DownloadCancelledExtensionMessage
+  | DownloadOpenedExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

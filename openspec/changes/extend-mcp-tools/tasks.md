@@ -103,12 +103,12 @@
 
 ## 11. Priority 10: Downloads (4 tools)
 
-- [ ] 11.1 Implement start-download command in extension
-- [ ] 11.2 Implement get-downloads command in extension
-- [ ] 11.3 Implement cancel-download command in extension
-- [ ] 11.4 Implement open-download command in extension
-- [ ] 11.5 Add Zod schemas for all 4 download tools in mcp-server/server.ts
-- [ ] 11.6 Add command dispatch for download commands in mcp-server/browser-api.ts
+- [x] 11.1 Implement start-download command in extension
+- [x] 11.2 Implement get-downloads command in extension
+- [x] 11.3 Implement cancel-download command in extension
+- [x] 11.4 Implement open-download command in extension
+- [x] 11.5 Add Zod schemas for all 4 download tools in mcp-server/server.ts
+- [x] 11.6 Add command dispatch for download commands in mcp-server/browser-api.ts
 
 ## 12. Priority 11: Cookies (3 tools)
 

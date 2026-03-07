@@ -10,6 +10,7 @@ import type {
   BrowserWindow,
   NetworkLog,
   BookmarkNode,
+  DownloadInfo,
 } from "@browser-control-mcp/common";
 import { isPortInUse } from "./util";
 import * as crypto from "crypto";
@@ -741,6 +742,59 @@ export class BrowserAPI {
     });
     const message = await this.waitForResponse(correlationId, "bookmark-deleted");
     return { id: message.id };
+  }
+
+  // ============ Phase 11: Downloads ============
+
+  async startDownload(
+    url: string,
+    filename?: string,
+    saveAs?: boolean,
+    conflictAction?: "uniquify" | "overwrite" | "prompt"
+  ): Promise<{ download: DownloadInfo }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "start-download",
+      url,
+      filename,
+      saveAs,
+      conflictAction,
+    });
+    const message = await this.waitForResponse(correlationId, "download-started");
+    return { download: message.download };
+  }
+
+  async getDownloads(
+    downloadId?: number,
+    query?: {
+      state?: "in_progress" | "interrupted" | "complete";
+      orderBy?: string;
+    }
+  ): Promise<{ downloads: DownloadInfo[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-downloads",
+      downloadId,
+      query,
+    });
+    const message = await this.waitForResponse(correlationId, "downloads-retrieved");
+    return { downloads: message.downloads };
+  }
+
+  async cancelDownload(downloadId: number): Promise<{ downloadId: number; success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "cancel-download",
+      downloadId,
+    });
+    const message = await this.waitForResponse(correlationId, "download-cancelled");
+    return { downloadId: message.downloadId, success: message.success };
+  }
+
+  async openDownload(downloadId: number): Promise<{ downloadId: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "open-download",
+      downloadId,
+    });
+    const message = await this.waitForResponse(correlationId, "download-opened");
+    return { downloadId: message.downloadId };
   }
 
   private createSignature(payload: string): string {

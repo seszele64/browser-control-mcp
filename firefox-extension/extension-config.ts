@@ -283,6 +283,27 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "delete-bookmark",
     name: "Delete Bookmark",
     description: "Delete a bookmark or folder (with children)"
+  },
+  // Download Management Tools
+  {
+    id: "start-download",
+    name: "Start Download",
+    description: "Start a download from a URL with optional filename and save location"
+  },
+  {
+    id: "get-downloads",
+    name: "Get Downloads",
+    description: "Get download information by ID or list all downloads with status"
+  },
+  {
+    id: "cancel-download",
+    name: "Cancel Download",
+    description: "Cancel an active download (cannot cancel already completed downloads)"
+  },
+  {
+    id: "open-download",
+    name: "Open Download",
+    description: "Open a downloaded file with the default application"
   }
 ];
 
@@ -350,6 +371,11 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "search-bookmarks": "search-bookmarks",
   "update-bookmark": "update-bookmark",
   "delete-bookmark": "delete-bookmark",
+  // Download Commands
+  "start-download": "start-download",
+  "get-downloads": "get-downloads",
+  "cancel-download": "cancel-download",
+  "open-download": "open-download",
 };
 
 // Storage schema for tool settings
