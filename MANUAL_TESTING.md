@@ -1244,4 +1244,4 @@ Use this checklist to verify all 65 tools are working correctly.
 
 ---
 
-*This testing guide was created for Browser Control MCP version 1.5.x*
+*This testing guide was created for Browser Control MCP version 1.6.0*

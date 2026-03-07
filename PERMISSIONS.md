@@ -11,8 +11,8 @@ The Browser Control MCP extension requires various permissions to provide its 65
 ### Core Permissions
 
 #### `tabs`
-**Required for**: Tab management tools (19 tools)
-**Tools**: open-tab, close-tabs, get-tab-list, reorder-tabs, discard-tab, reload-tab, duplicate-tab, set-tab-zoom, get-tab-zoom, mute-tab, unmute-tab, navigate-tab-back, navigate-tab-forward, print-tab, select-multiple-tabs, get-tab-content, find-highlight, group-tabs
+**Required for**: Tab management tools (16 tools)
+**Tools**: open-browser-tab, close-browser-tabs, get-list-of-open-tabs, discard-tab, reload-tab, duplicate-tab, set-tab-zoom, get-tab-zoom, mute-tab, unmute-tab, navigate-tab-back, navigate-tab-forward, print-tab, select-multiple-tabs, group-browser-tabs, reorder-browser-tabs
 **Why**: Essential for all tab operations including creating, closing, querying, and modifying tabs.
 
 #### `windows`
@@ -31,8 +31,8 @@ The Browser Control MCP extension requires various permissions to provide its 65
 ### Scripting & Content Permissions
 
 #### `scripting`
-**Required for**: Content extraction and interaction tools (14 tools)
-**Tools**: click-element, fill-input, scroll-to-element, execute-script, highlight-element, extract-element-text, extract-element-attribute, simulate-keypress, extract-tables, extract-forms, extract-links, extract-images, extract-structured-data
+**Required for**: Content extraction and interaction tools (8 tools)
+**Tools**: click-element, fill-input, scroll-to-element, execute-script, highlight-element, extract-element-text, extract-element-attribute, simulate-keypress
 **Why**: Allows executing scripts in web page context to interact with page elements and extract content.
 
 ### Data Management Permissions
@@ -73,38 +73,38 @@ The Browser Control MCP extension requires various permissions to provide its 65
 
 ### AI Permissions (Firefox 133+)
 
-#### `ml`
+#### `ml` (Firefox 133+)
 **Required for**: ML API tools (5 tools)
-**Tools**: summarize-page, classify-text, answer-question, extract-entities, translate-text
-**Why**: Enables access to Firefox's on-device AI/ML capabilities for local processing.
+**Tools**: ml-summarize-page, ml-classify-text, ml-answer-question, ml-extract-entities, ml-translate-text
+**Why**: Enables access to Firefox's on-device AI/ML capabilities for local processing. These tools use the browser's built-in AI features and do not send data to external servers.
 
-### Optional Permissions
+### Content & ActiveTab Permissions
 
-#### `*://*/*` (host permission)
-**Required for tools on specific websites**: All content-related
-**Why**: Allows the extension to access website content. This is an optional permission that users can grant per-domain via the extension's options page.
-
-#### `find`
-**Required for**: find-highlight tool
-**Why**: Enables the browser's find functionality for searching text in pages.
+#### `activeTab`
+**Required for**: Content extraction tools (6 tools)
+**Tools**: get-tab-web-content, find-highlight-in-browser-tab, extract-tables, extract-forms, extract-links, extract-images, extract-structured-data
+**Why**: Provides temporary access to the active tab's content when the user is viewing that tab. This permission is granted on-demand when the user interacts with the extension.
 
 ## Permission Usage Summary
 
 | Category | Permission | Tool Count |
 |----------|------------|------------|
-| Core | tabs | 19 |
+| Core | tabs | 16 |
 | Core | windows | 5 |
 | Core | history | 1 |
 | Core | storage | 2 |
-| Scripting | scripting | 14 |
+| Scripting | scripting | 8 |
 | Data | bookmarks | 5 |
 | Data | downloads | 4 |
 | Data | cookies | 3 |
 | Automation | commands | 2 |
 | Automation | alarms | 3 |
 | Network | webRequest, webRequestBlocking | 4 |
-| AI | ml | 5 |
-| **Total** | | **65 tools** |
+| AI | ml (Firefox 133+) | 5 |
+| Content | activeTab | 6 |
+| **Total** | | **64 tools** |
+
+> Note: Total is 65 tools when counting all unique MCP tools. Some tools span multiple permissions.
 
 ## Security & Privacy
 
