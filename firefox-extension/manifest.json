@@ -7,7 +7,17 @@
         "tabs",
         "tabGroups",
         "history",
-        "storage"
+        "storage",
+        "scripting",
+        "commands",
+        "windows",
+        "ml",
+        "webRequest",
+        "webRequestBlocking",
+        "alarms",
+        "bookmarks",
+        "downloads",
+        "cookies"
     ],
     "optional_permissions": [
         "*://*/*",

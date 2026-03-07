@@ -6,31 +6,149 @@ An MCP server paired with a Firefox browser extension that provides AI assistant
 
 ## Features
 
-The MCP server supports the following tools:
-- Open or close tabs
-- Get the list of opened tabs
-- Create tab groups with name and color
-- Reorder opened tabs
-- Read and search the browser's history
-- Read a webpage's text content and links (requires user consent)
-- Find and highlight text in a browser tab (requires user consent)
+The MCP server provides **65 browser automation tools** organized into categories:
+
+### Tab Management (16 tools)
+- **Basic**: Open/close tabs, get tab list, reorder tabs, create tab groups
+- **Advanced**: Discard, reload, duplicate, zoom, mute/unmute, navigate back/forward, print, select multiple
+
+### Window Management (5 tools)
+- Create, list, update, close windows; move tabs between windows
+
+### Content Extraction (14 tools)
+- **Basic**: Get page content, find/highlight text
+- **Scripting**: Click elements, fill inputs, scroll, execute scripts, highlight, extract text/attributes, simulate keypress
+- **Advanced**: Extract tables, forms, links, images, structured data (JSON-LD/microdata)
+
+### Browser Data (14 tools)
+- **History**: Search browsing history
+- **Bookmarks**: Create, get, search, update, delete bookmarks
+- **Downloads**: Start, get, cancel, open downloads
+- **Cookies**: Get, set, delete cookies
+- **Storage**: Get/set extension storage data
+
+### AI & Automation (9 tools)
+- **ML API (Firefox 133+)**: Summarize page, classify text, answer questions, extract entities, translate
+- **Keyboard Shortcuts**: Register shortcuts, list shortcuts
+- **Scheduled Tasks**: Create, list, cancel scheduled tasks
+- **Network Monitoring**: Start/stop monitoring, get/clear logs
 
 ## Example use-cases:
 
-### Tab management
+### Tab Management
 - *"Close all non-work-related tabs in my browser."*
-- *"Group all development related tabs in my browser into a new group called 'Development'."*
-- *"Rearrange tabs in my browser in an order that makes sense."*
-- *"Close all tabs in my browser that haven't been accessed within the past 24 hours"*
+- *"Group all development related tabs into a new group called 'Development'."*
+- *"Mute all tabs except the active one."*
+- *"Reload all tabs that haven't been accessed in the last hour."*
 
-### Browser history search
-- *"Help me find an article in my browser history about the Milford track in NZ."*
-- *"Open all the articles about AI that I visited during the last week, up to 10 articles, avoid duplications."*
+### Browser Data Management
+- *"Search my bookmarks for recipes and open the 5 most recent ones."*
+- *"Download all PDFs linked on this page."*
+- *"Clear all cookies for social media sites."*
+- *"Schedule a task to open my morning news sites at 8 AM daily."*
 
-### Browsing and research 
-- *"Open hackernews in my browser, then open the top story, read it, also read the comments. Do the comments agree with the story?"*
-- *"In my browser, use Google Scholar to search for papers about L-theanine in the last 3 years. Open the 3 most cited papers. Read them and summarize them for me."*
-- *"Use Google search in my browser to look for flower shops. Open the 10 most relevant results. Show me a table of each flower shop with location and opening hours."*
+### Content Extraction & Analysis
+- *"Extract all tables from this Wikipedia page and convert them to CSV."*
+- *"Fill out this form with my contact information and submit it."*
+- *"Extract all links from this page and categorize them as internal or external."*
+- *"Summarize this article using the browser's local AI."*
+
+### Web Automation
+- *"Click through this pagination and extract data from all pages."*
+- *"Monitor network requests while I load this page to find API endpoints."*
+- *"Scroll to the comments section and extract the top 10 comments."*
+
+## Tool Reference
+
+### Tab Management
+
+| Tool | Description | Permission |
+|------|-------------|------------|
+| open-browser-tab | Open a new browser tab | tabs |
+| close-browser-tabs | Close specified tabs by IDs | tabs |
+| get-list-of-open-tabs | Get list of open tabs with pagination | tabs |
+| group-browser-tabs | Organize tabs into a tab group | tabs |
+| reorder-browser-tabs | Change order of open tabs | tabs |
+| discard-tab | Discard tab to free memory (reloads when selected) | tabs |
+| reload-tab | Reload a browser tab | tabs |
+| duplicate-tab | Duplicate a browser tab | tabs |
+| set-tab-zoom | Set zoom level for a tab | tabs |
+| get-tab-zoom | Get zoom level for a tab | tabs |
+| mute-tab | Mute audio in a tab | tabs |
+| unmute-tab | Unmute audio in a tab | tabs |
+| navigate-tab-back | Navigate back in tab history | tabs |
+| navigate-tab-forward | Navigate forward in tab history | tabs |
+| print-tab | Print a browser tab | tabs |
+| select-multiple-tabs | Select multiple tabs for batch operations | tabs |
+
+### Window Management
+
+| Tool | Description | Permission |
+|------|-------------|------------|
+| create-window | Create a new browser window | windows |
+| get-window-list | Get list of browser windows | windows |
+| update-window | Update window properties (size, position, state) | windows |
+| close-window | Close a browser window | windows |
+| move-tab-to-window | Move a tab to a different window | tabs, windows |
+
+### Content Extraction
+
+| Tool | Description | Permission |
+|------|-------------|------------|
+| get-tab-web-content | Get full text content and links from a page | activeTab |
+| find-highlight-in-browser-tab | Find and highlight text in a tab | activeTab |
+| click-element | Click an element by CSS selector | scripting |
+| fill-input | Fill an input field by CSS selector | scripting |
+| scroll-to-element | Scroll an element into view | scripting |
+| execute-script | Execute custom JavaScript in a tab | scripting |
+| highlight-element | Temporarily highlight an element | scripting |
+| extract-element-text | Extract text from elements | scripting |
+| extract-element-attribute | Extract attribute values from elements | scripting |
+| simulate-keypress | Simulate keyboard key press | scripting |
+| extract-tables | Extract table data from pages | activeTab |
+| extract-forms | Extract form structure and values | activeTab |
+| extract-links | Extract links with metadata | activeTab |
+| extract-images | Extract image information | activeTab |
+| extract-structured-data | Extract JSON-LD/microdata (schema.org) | activeTab |
+
+### Browser Data
+
+| Tool | Description | Permission |
+|------|-------------|------------|
+| get-recent-browser-history | Get browsing history with optional search | history |
+| create-bookmark | Create a new bookmark | bookmarks |
+| get-bookmarks | Get bookmarks by ID or full tree | bookmarks |
+| search-bookmarks | Search bookmarks by query | bookmarks |
+| update-bookmark | Update bookmark title or URL | bookmarks |
+| delete-bookmark | Delete a bookmark or folder | bookmarks |
+| start-download | Start a download from URL | downloads |
+| get-downloads | Get download list with filters | downloads |
+| cancel-download | Cancel an in-progress download | downloads |
+| open-download | Open a downloaded file | downloads |
+| get-cookies | Get cookies for a URL | cookies |
+| set-cookie | Set a cookie | cookies |
+| delete-cookie | Delete a cookie | cookies |
+| get-storage-data | Get extension storage data | storage |
+| set-storage-data | Set extension storage data | storage |
+
+### AI & Automation (Firefox 133+)
+
+| Tool | Description | Permission |
+|------|-------------|------------|
+| ml-summarize-page | Summarize page content using local AI | activeTab |
+| ml-classify-text | Classify text into categories | activeTab |
+| ml-answer-question | Answer questions based on context | activeTab |
+| ml-extract-entities | Extract named entities from text | activeTab |
+| ml-translate-text | Translate text to another language | activeTab |
+| register-keyboard-shortcut | Register a global keyboard shortcut | commands |
+| list-registered-shortcuts | List all registered shortcuts | commands |
+| create-scheduled-task | Create a scheduled task | alarms |
+| list-scheduled-tasks | List all scheduled tasks | alarms |
+| cancel-scheduled-task | Cancel a scheduled task | alarms |
+| start-network-monitoring | Start monitoring HTTP requests | webRequest, tabs |
+| stop-network-monitoring | Stop network monitoring | webRequest, tabs |
+| get-network-logs | Get captured network logs | webRequest, tabs |
+| clear-network-logs | Clear network logs | webRequest, tabs |
 
 ## Comparison to web automation MCP servers
 
@@ -47,12 +165,29 @@ The MCP server and Firefox extension combo is designed to be more secure than we
 
 ## Installation
 
+### Permissions Required
+
+The extension requires specific Firefox permissions based on the tools you want to use:
+
+- **tabs**: Tab management (open, close, reorder, group, etc.)
+- **windows**: Window management (create, update, close)
+- **activeTab**: Content extraction from current tab
+- **scripting**: Web automation (click, fill, execute scripts)
+- **history**: Browse and search history
+- **bookmarks**: Manage bookmarks
+- **downloads**: Handle downloads
+- **cookies**: Manage cookies
+- **storage**: Extension storage access
+- **alarms**: Scheduled tasks
+- **commands**: Keyboard shortcuts
+- **webRequest**: Network monitoring
+
 ### Option 1: Install the Firefox and Claude Desktop extensions
 
-The Firefox extension / add-on is [available on addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/browser-control-mcp/). You can also download and open the latest pre-built version from this GitHub repository: [browser-control-mcp-1.5.0.xpi](https://github.com/eyalzh/browser-control-mcp/releases/download/v1.5.0/browser-control-1.5.0.xpi). Complete the installation based on the instructions in the "Manage extension" page, which will open automatically after installation.
+The Firefox extension / add-on is [available on addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/browser-control-mcp/). You can also download and open the latest pre-built version from this GitHub repository: [browser-control-mcp-1.6.0.xpi](https://github.com/eyalzh/browser-control-mcp/releases/download/v1.6.0/browser-control-1.6.0.xpi). Complete the installation based on the instructions in the "Manage extension" page, which will open automatically after installation.
 
-The add-on's "Manage extension" page will include a link to the Claude Desktop DXT file. You can also download it here: [mcp-server-v1.5.1.dxt](
-https://github.com/eyalzh/browser-control-mcp/releases/download/v1.5.1/mcp-server-v1.5.1.dxt). After downloading the file, open it or drag it into Claude Desktop's settings window. Make sure to enable the DXT extension after installing it. This will only work with the latest versions of Claude Desktop. If you wish to install the MCP server locally, see the MCP configuration below.
+The add-on's "Manage extension" page will include a link to the Claude Desktop DXT file. You can also download it here: [mcp-server-v1.6.0.dxt](
+https://github.com/eyalzh/browser-control-mcp/releases/download/v1.6.0/mcp-server-v1.6.0.dxt). After downloading the file, open it or drag it into Claude Desktop's settings window. Make sure to enable the DXT extension after installing it. This will only work with the latest versions of Claude Desktop. If you wish to install the MCP server locally, see the MCP configuration below.
 
 ### Option 2: Build from code
 
@@ -129,4 +264,3 @@ and use the following mcpServers configuration:
     }
 }
 ```
-

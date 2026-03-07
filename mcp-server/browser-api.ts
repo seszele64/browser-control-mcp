@@ -7,6 +7,16 @@ import type {
   TabContentExtensionMessage,
   ServerMessageRequest,
   ExtensionError,
+  BrowserWindow,
+  NetworkLog,
+  BookmarkNode,
+  DownloadInfo,
+  CookieInfo,
+  TableData,
+  FormData,
+  LinkData,
+  ImageData,
+  StructuredData,
 } from "@browser-control-mcp/common";
 import { isPortInUse } from "./util";
 import * as crypto from "crypto";
@@ -173,6 +183,731 @@ export class BrowserAPI {
     });
     const message = await this.waitForResponse(correlationId, "new-tab-group");
     return message.groupId;
+  }
+
+  // ============ Phase 1: Scripting API ============
+
+  async clickElement(tabId: number, selector: string, waitForNavigation?: boolean): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "click-element",
+      tabId,
+      selector,
+      waitForNavigation,
+    });
+    const message = await this.waitForResponse(correlationId, "click-element-result");
+    return { success: message.success };
+  }
+
+  async fillInput(tabId: number, selector: string, value: string, clearFirst?: boolean): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "fill-input",
+      tabId,
+      selector,
+      value,
+      clearFirst,
+    });
+    const message = await this.waitForResponse(correlationId, "fill-input-result");
+    return { success: message.success };
+  }
+
+  async scrollToElement(
+    tabId: number,
+    selector: string,
+    scrollPosition?: "start" | "center" | "end" | "nearest",
+    smoothScroll?: boolean
+  ): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "scroll-to-element",
+      tabId,
+      selector,
+      scrollPosition,
+      smoothScroll,
+    });
+    const message = await this.waitForResponse(correlationId, "scroll-to-element-result");
+    return { success: message.success };
+  }
+
+  async executeScript(tabId: number, script: string, args?: any[]): Promise<any> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "execute-script",
+      tabId,
+      script,
+      args,
+    });
+    const message = await this.waitForResponse(correlationId, "execute-script-result");
+    return message.result;
+  }
+
+  async highlightElement(
+    tabId: number,
+    selector: string,
+    color?: string,
+    duration?: number
+  ): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "highlight-element",
+      tabId,
+      selector,
+      color,
+      duration,
+    });
+    const message = await this.waitForResponse(correlationId, "highlight-element-result");
+    return { success: message.success };
+  }
+
+  async extractElementText(tabId: number, selector: string, multiple?: boolean): Promise<string[]> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-element-text",
+      tabId,
+      selector,
+      multiple,
+    });
+    const message = await this.waitForResponse(correlationId, "extract-element-text-result");
+    return message.texts;
+  }
+
+  async extractElementAttribute(
+    tabId: number,
+    selector: string,
+    attribute: string,
+    multiple?: boolean
+  ): Promise<string[]> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-element-attribute",
+      tabId,
+      selector,
+      attribute,
+      multiple,
+    });
+    const message = await this.waitForResponse(correlationId, "extract-element-attribute-result");
+    return message.values;
+  }
+
+  async simulateKeypress(
+    tabId: number,
+    key: string,
+    modifiers?: ("ctrl" | "alt" | "shift" | "meta")[],
+    focusElement?: string
+  ): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "simulate-keypress",
+      tabId,
+      key,
+      modifiers,
+      focusElement,
+    });
+    const message = await this.waitForResponse(correlationId, "simulate-keypress-result");
+    return { success: message.success };
+  }
+
+  // ============ Phase 2: Keyboard Shortcuts ============
+
+  async registerKeyboardShortcut(
+    name: string,
+    shortcut: string,
+    description?: string
+  ): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "register-keyboard-shortcut",
+      name,
+      shortcut,
+      description,
+    });
+    const message = await this.waitForResponse(correlationId, "register-keyboard-shortcut-result");
+    return { success: message.success };
+  }
+
+  async listRegisteredShortcuts(): Promise<{ name: string; shortcut: string; description?: string }[]> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "list-registered-shortcuts",
+    });
+    const message = await this.waitForResponse(correlationId, "list-registered-shortcuts-result");
+    return message.shortcuts;
+  }
+
+  // ============ Phase 3: Advanced Tab Control ============
+
+  async discardTab(tabId: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "discard-tab",
+      tabId,
+    });
+    await this.waitForResponse(correlationId, "tab-discarded");
+    return { success: true };
+  }
+
+  async reloadTab(tabId: number, bypassCache?: boolean): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "reload-tab",
+      tabId,
+      bypassCache,
+    });
+    await this.waitForResponse(correlationId, "tab-reloaded");
+    return { success: true };
+  }
+
+  async duplicateTab(tabId: number): Promise<{ newTabId: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "duplicate-tab",
+      tabId,
+    });
+    const message = await this.waitForResponse(correlationId, "tab-duplicated");
+    return { newTabId: message.newTabId };
+  }
+
+  async setTabZoom(tabId: number, zoomFactor: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "set-tab-zoom",
+      tabId,
+      zoomFactor,
+    });
+    await this.waitForResponse(correlationId, "tab-zoom-set");
+    return { success: true };
+  }
+
+  async getTabZoom(tabId: number): Promise<{ zoomFactor: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-tab-zoom",
+      tabId,
+    });
+    const message = await this.waitForResponse(correlationId, "tab-zoom-got");
+    return { zoomFactor: message.zoomFactor };
+  }
+
+  async muteTab(tabId: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "mute-tab",
+      tabId,
+    });
+    await this.waitForResponse(correlationId, "tab-muted");
+    return { success: true };
+  }
+
+  async unmuteTab(tabId: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "unmute-tab",
+      tabId,
+    });
+    await this.waitForResponse(correlationId, "tab-unmuted");
+    return { success: true };
+  }
+
+  async navigateTabBack(tabId: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "navigate-tab-back",
+      tabId,
+    });
+    await this.waitForResponse(correlationId, "tab-navigated-back");
+    return { success: true };
+  }
+
+  async navigateTabForward(tabId: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "navigate-tab-forward",
+      tabId,
+    });
+    await this.waitForResponse(correlationId, "tab-navigated-forward");
+    return { success: true };
+  }
+
+  async printTab(
+    tabId: number,
+    printOptions?: {
+      silent?: boolean;
+      printBackground?: boolean;
+      horizontal?: boolean;
+      shrinkToFit?: boolean;
+      scope?: "content" | "selection";
+    }
+  ): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "print-tab",
+      tabId,
+      printOptions,
+    });
+    await this.waitForResponse(correlationId, "tab-printed");
+    return { success: true };
+  }
+
+  async selectMultipleTabs(tabIds: number[], activeTabId?: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "select-multiple-tabs",
+      tabIds,
+      activeTabId,
+    });
+    await this.waitForResponse(correlationId, "multiple-tabs-selected");
+    return { success: true };
+  }
+
+  // ============ Phase 4: Window Management ============
+
+  async createWindow(options?: {
+    url?: string[];
+    width?: number;
+    height?: number;
+    left?: number;
+    top?: number;
+    focused?: boolean;
+    incognito?: boolean;
+    type?: "normal" | "popup";
+  }): Promise<{ windowId: number; tabIds: number[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "create-window",
+      ...options,
+    });
+    const message = await this.waitForResponse(correlationId, "window-created");
+    return { windowId: message.windowId, tabIds: message.tabIds };
+  }
+
+  async getWindowList(populate?: boolean, windowTypes?: string[]): Promise<BrowserWindow[]> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-window-list",
+      populate,
+      windowTypes,
+    });
+    const message = await this.waitForResponse(correlationId, "window-list");
+    return message.windows;
+  }
+
+  async updateWindow(
+    windowId: number,
+    options?: {
+      left?: number;
+      top?: number;
+      width?: number;
+      height?: number;
+      focused?: boolean;
+      state?: "normal" | "minimized" | "maximized" | "fullscreen";
+    }
+  ): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "update-window",
+      windowId,
+      ...options,
+    });
+    await this.waitForResponse(correlationId, "window-updated");
+    return { success: true };
+  }
+
+  async closeWindow(windowId: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "close-window",
+      windowId,
+    });
+    await this.waitForResponse(correlationId, "window-closed");
+    return { success: true };
+  }
+
+  async moveTabToWindow(tabId: number, windowId: number, index?: number): Promise<{ success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "move-tab-to-window",
+      tabId,
+      windowId,
+      index,
+    });
+    await this.waitForResponse(correlationId, "tab-moved-to-window");
+    return { success: true };
+  }
+
+  // ============ Phase 6: ML API ============
+
+  async summarizePage(tabId: number, maxLength?: number): Promise<{ summary: string; tabId: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "summarize-page",
+      tabId,
+      maxLength,
+    });
+    const message = await this.waitForResponse(correlationId, "page-summarized");
+    return { summary: message.summary, tabId: message.tabId };
+  }
+
+  async classifyText(text: string, categories: string[]): Promise<{ category: string; confidence: number; allResults: Array<{ category: string; confidence: number }> }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "classify-text",
+      text,
+      categories,
+    });
+    const message = await this.waitForResponse(correlationId, "text-classified");
+    return { 
+      category: message.category, 
+      confidence: message.confidence, 
+      allResults: message.allResults 
+    };
+  }
+
+  async answerQuestion(context: string, question: string): Promise<{ answer: string; confidence?: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "answer-question",
+      context,
+      question,
+    });
+    const message = await this.waitForResponse(correlationId, "question-answered");
+    return { answer: message.answer, confidence: message.confidence };
+  }
+
+  async extractEntities(text: string, entityTypes?: string[]): Promise<{ entities: Array<{ text: string; type: string; confidence?: number }> }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-entities",
+      text,
+      entityTypes,
+    });
+    const message = await this.waitForResponse(correlationId, "entities-extracted");
+    return { entities: message.entities };
+  }
+
+  async translateText(text: string, targetLanguage: string, sourceLanguage?: string): Promise<{ translatedText: string; sourceLanguage: string; targetLanguage: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "translate-text",
+      text,
+      targetLanguage,
+      sourceLanguage,
+    });
+    const message = await this.waitForResponse(correlationId, "text-translated");
+    return { 
+      translatedText: message.translatedText, 
+      sourceLanguage: message.sourceLanguage, 
+      targetLanguage: message.targetLanguage 
+    };
+  }
+
+  // ============ Phase 7: Network Monitoring ============
+
+  async startNetworkMonitoring(
+    tabId: number,
+    filters?: { urlPatterns?: string[]; resourceTypes?: string[] }
+  ): Promise<{ monitoringId: string; tabId: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "start-network-monitoring",
+      tabId,
+      filters,
+    });
+    const message = await this.waitForResponse(correlationId, "network-monitoring-started");
+    return { monitoringId: message.monitoringId, tabId: message.tabId };
+  }
+
+  async stopNetworkMonitoring(monitoringId: string): Promise<{ monitoringId: string; totalRequests: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "stop-network-monitoring",
+      monitoringId,
+    });
+    const message = await this.waitForResponse(correlationId, "network-monitoring-stopped");
+    return { monitoringId: message.monitoringId, totalRequests: message.totalRequests };
+  }
+
+  async getNetworkLogs(
+    monitoringId: string,
+    limit?: number,
+    offset?: number
+  ): Promise<{ monitoringId: string; logs: NetworkLog[]; total: number; hasMore: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-network-logs",
+      monitoringId,
+      limit,
+      offset,
+    });
+    const message = await this.waitForResponse(correlationId, "network-logs");
+    return { 
+      monitoringId: message.monitoringId, 
+      logs: message.logs, 
+      total: message.total, 
+      hasMore: message.hasMore 
+    };
+  }
+
+  async clearNetworkLogs(monitoringId: string): Promise<{ monitoringId: string; clearedCount: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "clear-network-logs",
+      monitoringId,
+    });
+    const message = await this.waitForResponse(correlationId, "network-logs-cleared");
+    return { monitoringId: message.monitoringId, clearedCount: message.clearedCount };
+  }
+
+  // ============ Phase 8: Scheduled Tasks ============
+
+  async createScheduledTask(
+    name: string,
+    delayInMinutes?: number,
+    periodInMinutes?: number,
+    when?: number
+  ): Promise<{ name: string; scheduledTime: number; periodInMinutes?: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "create-scheduled-task",
+      name,
+      delayInMinutes,
+      periodInMinutes,
+      when,
+    });
+    const message = await this.waitForResponse(correlationId, "scheduled-task-created");
+    return { 
+      name: message.name, 
+      scheduledTime: message.scheduledTime, 
+      periodInMinutes: message.periodInMinutes 
+    };
+  }
+
+  async listScheduledTasks(): Promise<{ name: string; scheduledTime: number; periodInMinutes?: number }[]> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "list-scheduled-tasks",
+    });
+    const message = await this.waitForResponse(correlationId, "scheduled-tasks-list");
+    return message.tasks;
+  }
+
+  async cancelScheduledTask(name: string): Promise<{ name: string; success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "cancel-scheduled-task",
+      name,
+    });
+    const message = await this.waitForResponse(correlationId, "scheduled-task-cancelled");
+    return { name: message.name, success: message.success };
+  }
+
+  // ============ Phase 9: Storage & Data ============
+
+  async getStorageData(
+    keys?: string[],
+    storageArea?: "local" | "sync" | "session"
+  ): Promise<{ data: Record<string, unknown>; storageArea: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-storage-data",
+      keys,
+      storageArea,
+    });
+    const message = await this.waitForResponse(correlationId, "storage-data-retrieved");
+    return { data: message.data, storageArea: message.storageArea };
+  }
+
+  async setStorageData(
+    data: Record<string, unknown>,
+    storageArea?: "local" | "sync" | "session"
+  ): Promise<{ keys: string[]; storageArea: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "set-storage-data",
+      data,
+      storageArea,
+    });
+    const message = await this.waitForResponse(correlationId, "storage-data-set");
+    return { keys: message.keys, storageArea: message.storageArea };
+  }
+
+  // ============ Phase 10: Bookmarks ============
+
+  async createBookmark(
+    url: string,
+    title: string,
+    parentId?: string
+  ): Promise<{ bookmark: BookmarkNode }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "create-bookmark",
+      url,
+      title,
+      parentId,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmark-created");
+    return { bookmark: message.bookmark };
+  }
+
+  async getBookmarks(id?: string): Promise<{ bookmarks: BookmarkNode[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-bookmarks",
+      id,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmarks-retrieved");
+    return { bookmarks: message.bookmarks };
+  }
+
+  async searchBookmarks(query: string): Promise<{ query: string; results: BookmarkNode[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "search-bookmarks",
+      query,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmarks-search-results");
+    return { query: message.query, results: message.results };
+  }
+
+  async updateBookmark(
+    id: string,
+    title?: string,
+    url?: string
+  ): Promise<{ id: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "update-bookmark",
+      id,
+      title,
+      url,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmark-updated");
+    return { id: message.id };
+  }
+
+  async deleteBookmark(id: string): Promise<{ id: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "delete-bookmark",
+      id,
+    });
+    const message = await this.waitForResponse(correlationId, "bookmark-deleted");
+    return { id: message.id };
+  }
+
+  // ============ Phase 11: Downloads ============
+
+  async startDownload(
+    url: string,
+    filename?: string,
+    saveAs?: boolean,
+    conflictAction?: "uniquify" | "overwrite" | "prompt"
+  ): Promise<{ download: DownloadInfo }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "start-download",
+      url,
+      filename,
+      saveAs,
+      conflictAction,
+    });
+    const message = await this.waitForResponse(correlationId, "download-started");
+    return { download: message.download };
+  }
+
+  async getDownloads(
+    downloadId?: number,
+    query?: {
+      state?: "in_progress" | "interrupted" | "complete";
+      orderBy?: string;
+    }
+  ): Promise<{ downloads: DownloadInfo[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-downloads",
+      downloadId,
+      query,
+    });
+    const message = await this.waitForResponse(correlationId, "downloads-retrieved");
+    return { downloads: message.downloads };
+  }
+
+  async cancelDownload(downloadId: number): Promise<{ downloadId: number; success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "cancel-download",
+      downloadId,
+    });
+    const message = await this.waitForResponse(correlationId, "download-cancelled");
+    return { downloadId: message.downloadId, success: message.success };
+  }
+
+  async openDownload(downloadId: number): Promise<{ downloadId: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "open-download",
+      downloadId,
+    });
+    const message = await this.waitForResponse(correlationId, "download-opened");
+    return { downloadId: message.downloadId };
+  }
+
+  // ============ Phase 12: Cookies ============
+
+  async getCookies(
+    url: string,
+    name?: string,
+    secure?: boolean,
+    httpOnly?: boolean,
+    sameSite?: "no_restriction" | "lax" | "strict"
+  ): Promise<{ url: string; cookies: CookieInfo[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-cookies",
+      url,
+      name,
+      secure,
+      httpOnly,
+      sameSite,
+    });
+    const message = await this.waitForResponse(correlationId, "cookies-retrieved");
+    return { url: message.url, cookies: message.cookies };
+  }
+
+  async setCookie(
+    url: string,
+    name: string,
+    value: string,
+    expirationDate?: number,
+    secure?: boolean,
+    httpOnly?: boolean,
+    sameSite?: "no_restriction" | "lax" | "strict",
+    path?: string
+  ): Promise<{ url: string; name: string; value: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "set-cookie",
+      url,
+      name,
+      value,
+      expirationDate,
+      secure,
+      httpOnly,
+      sameSite,
+      path,
+    });
+    const message = await this.waitForResponse(correlationId, "cookie-set");
+    return { url: message.url, name: message.name, value: message.value };
+  }
+
+  async deleteCookie(url: string, name: string): Promise<{ url: string; name: string; success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "delete-cookie",
+      url,
+      name,
+    });
+    const message = await this.waitForResponse(correlationId, "cookie-deleted");
+    return { url: message.url, name: message.name, success: message.success };
+  }
+
+  // ============ Phase 13: Content Extraction ============
+
+  async extractTables(tabId: number, selector?: string): Promise<{ tabId: number; tables: TableData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-tables",
+      tabId,
+      selector,
+    });
+    const message = await this.waitForResponse(correlationId, "tables-extracted");
+    return { tabId: message.tabId, tables: message.tables };
+  }
+
+  async extractForms(tabId: number, selector?: string): Promise<{ tabId: number; forms: FormData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-forms",
+      tabId,
+      selector,
+    });
+    const message = await this.waitForResponse(correlationId, "forms-extracted");
+    return { tabId: message.tabId, forms: message.forms };
+  }
+
+  async extractLinks(tabId: number, selector?: string): Promise<{ tabId: number; links: LinkData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-links",
+      tabId,
+      selector,
+    });
+    const message = await this.waitForResponse(correlationId, "links-extracted");
+    return { tabId: message.tabId, links: message.links };
+  }
+
+  async extractImages(tabId: number, selector?: string): Promise<{ tabId: number; images: ImageData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-images",
+      tabId,
+      selector,
+    });
+    const message = await this.waitForResponse(correlationId, "images-extracted");
+    return { tabId: message.tabId, images: message.images };
+  }
+
+  async extractStructuredData(tabId: number): Promise<{ tabId: number; data: StructuredData[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "extract-structured-data",
+      tabId,
+    });
+    const message = await this.waitForResponse(correlationId, "structured-data-extracted");
+    return { tabId: message.tabId, data: message.data };
   }
 
   private createSignature(payload: string): string {

@@ -1,12 +1,32 @@
 import type { ServerMessageRequest } from "@browser-control-mcp/common";
 import { WebsocketClient } from "./client";
 import { isCommandAllowed, isDomainInDenyList, COMMAND_TO_TOOL_ID, addAuditLogEntry } from "./extension-config";
+import type { NetworkLog } from "@browser-control-mcp/common/extension-messages";
+
+const MAX_NETWORK_LOGS = 1000;
 
 export class MessageHandler {
   private client: WebsocketClient;
+  
+  // Network monitoring sessions
+  private activeMonitoringSessions: Map<string, {
+    tabId: number;
+    logs: NetworkLog[];
+    listener: (details: browser.webRequest._OnBeforeRequestDetails) => void;
+    responseListener: (details: browser.webRequest._OnResponseStartedDetails) => void;
+    filters: { urlPatterns?: string[]; resourceTypes?: string[] };
+  }> = new Map();
+  
+  // Tab close listener for cleanup
+  private tabCloseListener: ((tabId: number) => void) | null = null;
 
   constructor(client: WebsocketClient) {
     this.client = client;
+    
+    // Set up alarm listener to handle fired alarms
+    browser.alarms.onAlarm.addListener((alarm) => {
+      this.handleAlarmFired(alarm.name);
+    });
   }
 
   public async handleDecodedMessage(req: ServerMessageRequest): Promise<void> {
@@ -52,6 +72,347 @@ export class MessageHandler {
           req.isCollapsed,
           req.groupColor as browser.tabGroups.Color,
           req.groupTitle
+        );
+        break;
+      // Scripting API Commands
+      case "click-element":
+        await this.clickElement(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.waitForNavigation
+        );
+        break;
+      case "fill-input":
+        await this.fillInput(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.value,
+          req.clearFirst
+        );
+        break;
+      case "scroll-to-element":
+        await this.scrollToElement(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.scrollPosition,
+          req.smoothScroll
+        );
+        break;
+      case "execute-script":
+        await this.executeScript(
+          req.correlationId,
+          req.tabId,
+          req.script,
+          req.args
+        );
+        break;
+      case "highlight-element":
+        await this.highlightElement(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.color,
+          req.duration
+        );
+        break;
+      case "extract-element-text":
+        await this.extractElementText(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.multiple
+        );
+        break;
+      case "extract-element-attribute":
+        await this.extractElementAttribute(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.attribute,
+          req.multiple
+        );
+        break;
+      case "simulate-keypress":
+        await this.simulateKeypress(
+          req.correlationId,
+          req.tabId,
+          req.key,
+          req.modifiers,
+          req.focusElement
+        );
+        break;
+      // Keyboard Shortcuts Commands
+      case "register-keyboard-shortcut":
+        await this.registerKeyboardShortcut(
+          req.correlationId,
+          req.name,
+          req.shortcut,
+          req.description
+        );
+        break;
+      case "list-registered-shortcuts":
+        await this.listRegisteredShortcuts(req.correlationId);
+        break;
+      // Advanced Tab Control Commands
+      case "discard-tab":
+        await this.discardTab(req.correlationId, req.tabId);
+        break;
+      case "reload-tab":
+        await this.reloadTab(req.correlationId, req.tabId, req.bypassCache);
+        break;
+      case "duplicate-tab":
+        await this.duplicateTab(req.correlationId, req.tabId);
+        break;
+      case "set-tab-zoom":
+        await this.setTabZoom(req.correlationId, req.tabId, req.zoomFactor);
+        break;
+      case "get-tab-zoom":
+        await this.getTabZoom(req.correlationId, req.tabId);
+        break;
+      case "mute-tab":
+        await this.muteTab(req.correlationId, req.tabId);
+        break;
+      case "unmute-tab":
+        await this.unmuteTab(req.correlationId, req.tabId);
+        break;
+      case "navigate-tab-back":
+        await this.navigateTabBack(req.correlationId, req.tabId);
+        break;
+      case "navigate-tab-forward":
+        await this.navigateTabForward(req.correlationId, req.tabId);
+        break;
+      case "print-tab":
+        await this.printTab(req.correlationId, req.tabId, req.printOptions);
+        break;
+      case "select-multiple-tabs":
+        await this.selectMultipleTabs(req.correlationId, req.tabIds, req.activeTabId);
+        break;
+      // Window Management Commands
+      case "create-window":
+        await this.createWindow(
+          req.correlationId,
+          req.url,
+          req.width,
+          req.height,
+          req.left,
+          req.top,
+          req.focused,
+          req.incognito,
+          req.type
+        );
+        break;
+      case "get-window-list":
+        await this.getWindowList(req.correlationId, req.populate, req.windowTypes);
+        break;
+      case "update-window":
+        await this.updateWindow(
+          req.correlationId,
+          req.windowId,
+          req.left,
+          req.top,
+          req.width,
+          req.height,
+          req.focused,
+          req.state
+        );
+        break;
+      case "close-window":
+        await this.closeWindow(req.correlationId, req.windowId);
+        break;
+      case "move-tab-to-window":
+        await this.moveTabToWindow(req.correlationId, req.tabId, req.windowId, req.index);
+        break;
+      // ML API Commands
+      case "summarize-page":
+        await this.summarizePage(req.correlationId, req.tabId, req.maxLength);
+        break;
+      case "classify-text":
+        await this.classifyText(req.correlationId, req.text, req.categories);
+        break;
+      case "answer-question":
+        await this.answerQuestion(req.correlationId, req.context, req.question);
+        break;
+      case "extract-entities":
+        await this.extractEntities(req.correlationId, req.text, req.entityTypes);
+        break;
+      case "translate-text":
+        await this.translateText(req.correlationId, req.text, req.targetLanguage, req.sourceLanguage);
+        break;
+      // Network Monitoring Commands
+      case "start-network-monitoring":
+        await this.startNetworkMonitoring(req.correlationId, req.tabId, req.filters);
+        break;
+      case "stop-network-monitoring":
+        await this.stopNetworkMonitoring(req.correlationId, req.monitoringId);
+        break;
+      case "get-network-logs":
+        await this.getNetworkLogs(req.correlationId, req.monitoringId, req.limit, req.offset);
+        break;
+      case "clear-network-logs":
+        await this.clearNetworkLogs(req.correlationId, req.monitoringId);
+        break;
+      // Scheduled Tasks Commands
+      case "create-scheduled-task":
+        await this.createScheduledTask(
+          req.correlationId,
+          req.name,
+          req.delayInMinutes,
+          req.periodInMinutes,
+          req.when
+        );
+        break;
+      case "list-scheduled-tasks":
+        await this.listScheduledTasks(req.correlationId);
+        break;
+      case "cancel-scheduled-task":
+        await this.cancelScheduledTask(req.correlationId, req.name);
+        break;
+      // Storage & Data Commands
+      case "get-storage-data":
+        await this.getStorageData(
+          req.correlationId,
+          req.keys,
+          req.storageArea
+        );
+        break;
+      case "set-storage-data":
+        await this.setStorageData(
+          req.correlationId,
+          req.data,
+          req.storageArea
+        );
+        break;
+      // Bookmark Commands
+      case "create-bookmark":
+        await this.createBookmark(
+          req.correlationId,
+          req.url,
+          req.title,
+          req.parentId
+        );
+        break;
+      case "get-bookmarks":
+        await this.getBookmarks(
+          req.correlationId,
+          req.id
+        );
+        break;
+      case "search-bookmarks":
+        await this.searchBookmarks(
+          req.correlationId,
+          req.query
+        );
+        break;
+      case "update-bookmark":
+        await this.updateBookmark(
+          req.correlationId,
+          req.id,
+          req.title,
+          req.url
+        );
+        break;
+      case "delete-bookmark":
+        await this.deleteBookmark(
+          req.correlationId,
+          req.id
+        );
+        break;
+      // Download Commands
+      case "start-download":
+        await this.startDownload(
+          req.correlationId,
+          req.url,
+          req.filename,
+          req.saveAs,
+          req.conflictAction
+        );
+        break;
+      case "get-downloads":
+        await this.getDownloads(
+          req.correlationId,
+          req.downloadId,
+          req.query
+        );
+        break;
+      case "cancel-download":
+        await this.cancelDownload(
+          req.correlationId,
+          req.downloadId
+        );
+        break;
+      case "open-download":
+        await this.openDownload(
+          req.correlationId,
+          req.downloadId
+        );
+        break;
+      // Cookie Commands
+      case "get-cookies":
+        await this.getCookies(
+          req.correlationId,
+          req.url,
+          req.name,
+          req.secure,
+          req.httpOnly,
+          req.sameSite
+        );
+        break;
+      case "set-cookie":
+        await this.setCookie(
+          req.correlationId,
+          req.url,
+          req.name,
+          req.value,
+          req.expirationDate,
+          req.secure,
+          req.httpOnly,
+          req.sameSite,
+          req.path
+        );
+        break;
+      case "delete-cookie":
+        await this.deleteCookie(
+          req.correlationId,
+          req.url,
+          req.name
+        );
+        break;
+      // Content Extraction Commands
+      case "extract-tables":
+        await this.extractTables(
+          req.correlationId,
+          req.tabId,
+          req.selector
+        );
+        break;
+      case "extract-forms":
+        await this.extractForms(
+          req.correlationId,
+          req.tabId,
+          req.selector
+        );
+        break;
+      case "extract-links":
+        await this.extractLinks(
+          req.correlationId,
+          req.tabId,
+          req.selector
+        );
+        break;
+      case "extract-images":
+        await this.extractImages(
+          req.correlationId,
+          req.tabId,
+          req.selector
+        );
+        break;
+      case "extract-structured-data":
+        await this.extractStructuredData(
+          req.correlationId,
+          req.tabId
         );
         break;
       default:
@@ -323,6 +684,2890 @@ export class MessageHandler {
       resource: "new-tab-group",
       correlationId,
       groupId: tabGroup.id,
+    });
+  }
+
+  // ============================================
+  // Scripting API Implementation
+  // ============================================
+
+  private async clickElement(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    waitForNavigation?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    // Get URL before click for navigation tracking
+    const urlBefore = tab.url;
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const element = document.querySelector('${selector.replace(/'/g, "\\'")}');
+          if (!element) {
+            throw new Error('Element not found: ${selector}');
+          }
+          
+          // Get element description
+          const tagName = element.tagName.toLowerCase();
+          const id = element.id || '';
+          const className = element.className || '';
+          const textSnippet = (element.textContent || '').substring(0, 100).trim();
+          
+          element.click();
+          
+          return { 
+            success: true,
+            elementDescription: {
+              tagName,
+              id,
+              className,
+              textSnippet
+            }
+          };
+        })();
+      `,
+    });
+
+    let navigationOccurred = false;
+    if (waitForNavigation) {
+      await new Promise<void>((resolve) => {
+        const listener = (changedTabId: number, changeInfo: browser.tabs.TabChangeInfo) => {
+          if (changedTabId === tabId && changeInfo.status === "complete") {
+            browser.tabs.onUpdated.removeListener(listener);
+            resolve();
+          }
+        };
+        browser.tabs.onUpdated.addListener(listener);
+        // Timeout after 30 seconds
+        setTimeout(() => {
+          browser.tabs.onUpdated.removeListener(listener);
+          resolve();
+        }, 30000);
+      });
+
+      // Check if URL changed after navigation
+      const tabAfter = await browser.tabs.get(tabId);
+      navigationOccurred = urlBefore !== tabAfter.url;
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "click-element-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+      navigationOccurred,
+      elementDescription: results[0]?.elementDescription,
+    });
+  }
+
+  private async fillInput(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    value: string,
+    clearFirst?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const escapedValue = value.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n");
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const element = document.querySelector('${selector.replace(/'/g, "\\'")}');
+          if (!element) {
+            throw new Error('Element not found: ${selector}');
+          }
+          
+          // Check if element is input, textarea, select, or contentEditable
+          const isInput = element instanceof HTMLInputElement;
+          const isTextArea = element instanceof HTMLTextAreaElement;
+          const isSelect = element instanceof HTMLSelectElement;
+          const isContentEditable = element.isContentEditable;
+          
+          if (!isInput && !isTextArea && !isSelect && !isContentEditable) {
+            throw new Error('Element is not an input, textarea, select, or contentEditable element');
+          }
+          
+          ${clearFirst ? "if (isContentEditable) { element.textContent = ''; } else { element.value = ''; }" : ""}
+          
+          if (isContentEditable) {
+            element.textContent = '${escapedValue}';
+          } else {
+            element.value = '${escapedValue}';
+          }
+          
+          // Trigger input and change events
+          element.dispatchEvent(new InputEvent('input', { bubbles: true }));
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+          
+          return { success: true };
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "fill-input-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+    });
+  }
+
+  private async scrollToElement(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    scrollPosition: "start" | "center" | "end" | "nearest" = "start",
+    smoothScroll?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const element = document.querySelector('${selector.replace(/'/g, "\\'")}');
+          if (!element) {
+            throw new Error('Element not found: ${selector}');
+          }
+          element.scrollIntoView({
+            block: '${scrollPosition}',
+            behavior: ${smoothScroll ? "'smooth'" : "'auto'"}
+          });
+          return { success: true };
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "scroll-to-element-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+    });
+  }
+
+  private async executeScript(
+    correlationId: string,
+    tabId: number,
+    script: string,
+    args?: unknown[]
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    // Always use browser.tabs.executeScript with serialized args to run in page context
+    let results: unknown[];
+    try {
+      if (args && args.length > 0) {
+        // Serialize args to run in page context via executeScript
+        const serializedArgs = JSON.stringify(args);
+        const wrappedScript = `
+          (function(args) {
+            ${script}
+          })(${serializedArgs})
+        `;
+        results = await browser.tabs.executeScript(tabId, {
+          code: wrappedScript,
+        });
+      } else {
+        // Execute directly without args
+        results = await browser.tabs.executeScript(tabId, {
+          code: script,
+        });
+      }
+    } catch (error) {
+      throw new Error(`Script execution failed: ${error}`);
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "execute-script-result",
+      correlationId,
+      result: results[0],
+    });
+  }
+
+  private async highlightElement(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    color: string = "#ffff00",
+    duration: number = 2000
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const element = document.querySelector('${selector.replace(/'/g, "\\'")}');
+          if (!element) {
+            throw new Error('Element not found: ${selector}');
+          }
+          
+          // Get element's position
+          const rect = element.getBoundingClientRect();
+          const scrollX = window.scrollX;
+          const scrollY = window.scrollY;
+          
+          // Create highlight overlay
+          const overlay = document.createElement('div');
+          overlay.id = 'mcp-highlight-overlay-' + Date.now();
+          
+          // Only add animation when duration > 0 (temporary highlight)
+          // When duration is 0, keep highlight permanent
+          const isPermanent = ${duration} <= 0;
+          const animationStyle = !isPermanent ? \`animation: mcp-highlight-fade ${duration}ms ease-out forwards;\` : '';
+          
+          overlay.style.cssText = \`
+            position: absolute;
+            left: \${rect.left + scrollX}px;
+            top: \${rect.top + scrollY}px;
+            width: \${rect.width}px;
+            height: \${rect.height}px;
+            background-color: ${color};
+            opacity: 0.5;
+            border: 2px solid ${color};
+            border-radius: 2px;
+            pointer-events: none;
+            z-index: 999999;
+            \${animationStyle}
+          \`;
+          
+          // Add animation keyframes only if not permanent
+          if (!isPermanent && !document.getElementById('mcp-highlight-styles')) {
+            const style = document.createElement('style');
+            style.id = 'mcp-highlight-styles';
+            style.textContent = \`
+              @keyframes mcp-highlight-fade {
+                0% { opacity: 0.7; }
+                100% { opacity: 0; }
+              }
+            \`;
+            document.head.appendChild(style);
+          }
+          
+          document.body.appendChild(overlay);
+          
+          // Only add cleanup timeout when duration > 0
+          ${duration > 0 ? `
+          setTimeout(() => {
+            overlay.remove();
+          }, ${duration});
+          ` : ''}
+          
+          return { success: true };
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "highlight-element-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+    });
+  }
+
+  private async extractElementText(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    multiple?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const elements = document.querySelectorAll('${selector.replace(/'/g, "\\'")}');
+          if (elements.length === 0) {
+            throw new Error('No elements found: ${selector}');
+          }
+          
+          ${multiple 
+            ? `return Array.from(elements).map(el => el.textContent?.trim() || '');`
+            : `return elements[0].textContent?.trim() || '';`
+          }
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "extract-element-text-result",
+      correlationId,
+      text: results[0],
+    });
+  }
+
+  private async extractElementAttribute(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    attribute: string,
+    multiple?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const elements = document.querySelectorAll('${selector.replace(/'/g, "\\'")}');
+          if (elements.length === 0) {
+            throw new Error('No elements found: ${selector}');
+          }
+          
+          const attr = '${attribute}';
+          ${multiple 
+            ? `return Array.from(elements).map(el => el.getAttribute(attr));`
+            : `return elements[0].getAttribute(attr);`
+          }
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "extract-element-attribute-result",
+      correlationId,
+      attribute: results[0],
+    });
+  }
+
+  private async simulateKeypress(
+    correlationId: string,
+    tabId: number,
+    key: string,
+    modifiers?: ("ctrl" | "alt" | "shift" | "meta")[],
+    focusElement?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    // Validate key to prevent code injection
+    // Allow single characters (a-z, A-Z, 0-9, special chars) or known key names
+    const knownKeys = [
+      "Backspace", "Tab", "Enter", "Shift", "Control", "Alt", "CapsLock", "Escape",
+      "Space", "PageUp", "PageDown", "End", "Home", "ArrowLeft", "ArrowUp",
+      "ArrowRight", "ArrowDown", "Insert", "Delete", "F1", "F2", "F3", "F4",
+      "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Meta", "Pause",
+      "ScrollLock", "NumLock"
+    ];
+    
+    // Check if key is a known key name or a single character
+    const isKnownKey = knownKeys.includes(key);
+    const isSingleChar = /^.$/u.test(key);
+    
+    if (!isKnownKey && !isSingleChar) {
+      throw new Error(`Invalid key parameter: '${key}'. Key must be a single character or a known key name.`);
+    }
+
+    // Use validated key value in the script - safe since we validated
+    const validatedKey = key;
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          ${focusElement ? `
+          const targetElement = document.querySelector('${focusElement.replace(/'/g, "\\'")}');
+          if (targetElement) {
+            targetElement.focus();
+          }
+          ` : ""}
+          
+          const eventInit = {
+            key: '${validatedKey}',
+            code: '${validatedKey}',
+            bubbles: true,
+            cancelable: true,
+            ${modifiers?.includes("ctrl") ? "ctrlKey: true," : ""}
+            ${modifiers?.includes("alt") ? "altKey: true," : ""}
+            ${modifiers?.includes("shift") ? "shiftKey: true," : ""}
+            ${modifiers?.includes("meta") ? "metaKey: true," : ""}
+          };
+          
+          const keydownEvent = new KeyboardEvent('keydown', eventInit);
+          const keyupEvent = new KeyboardEvent('keyup', eventInit);
+          const keypressEvent = new KeyboardEvent('keypress', eventInit);
+          
+          const target = ${focusElement ? "targetElement" : "document.activeElement || document.body"};
+          target.dispatchEvent(keydownEvent);
+          target.dispatchEvent(keypressEvent);
+          target.dispatchEvent(keyupEvent);
+          
+          return { success: true };
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "simulate-keypress-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+    });
+  }
+
+  // ============================================
+  // Keyboard Shortcuts Implementation
+  // ============================================
+
+  /**
+   * Validates a keyboard shortcut format
+   * Valid formats: "Ctrl+Shift+Y", "Alt+PageUp", "F12", etc.
+   */
+  private isValidShortcutFormat(shortcut: string): boolean {
+    // Valid modifier keys
+    const validModifiers = ["Ctrl", "Control", "Alt", "Shift", "Meta", "Command"];
+    
+    // Parse the shortcut
+    const parts = shortcut.split("+");
+    
+    if (parts.length === 0 || parts.length > 4) {
+      return false;
+    }
+
+    // Check each part
+    for (const part of parts) {
+      const trimmed = part.trim();
+      
+      // Check if it's a modifier
+      if (validModifiers.some(m => m.toLowerCase() === trimmed.toLowerCase())) {
+        continue;
+      }
+      
+      // Check if it's a function key (F1-F24)
+      if (/^F\d{1,2}$/i.test(trimmed)) {
+        continue;
+      }
+      
+      // Check if it's a special key
+      const specialKeys = [
+        "Backspace", "Tab", "Enter", "Escape", "Space", "PageUp", "PageDown",
+        "End", "Home", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown",
+        "Insert", "Delete", "Pause", "ScrollLock", "NumLock"
+      ];
+      
+      if (specialKeys.some(k => k.toLowerCase() === trimmed.toLowerCase())) {
+        continue;
+      }
+      
+      // Check if it's a single character (letter, digit, or symbol)
+      if (/^.$/u.test(trimmed) || /^.[^a-zA-Z]$/u.test(trimmed)) {
+        continue;
+      }
+      
+      // If none of the above, it's invalid
+      return false;
+    }
+    
+    // Firefox requirement: Single letter or digit keys MUST have at least one modifier
+    if (parts.length === 1 && /^[a-zA-Z0-9]$/.test(parts[0])) {
+      return false;
+    }
+    
+    return true;
+  }
+
+  /**
+   * Normalizes a shortcut string to Firefox's expected format
+   * e.g., "ctrl+shift+Y" -> "Ctrl+Shift+Y"
+   */
+  private normalizeShortcut(shortcut: string): string {
+    const validModifiers: Record<string, string> = {
+      "ctrl": "Ctrl",
+      "control": "Ctrl",
+      "alt": "Alt",
+      "shift": "Shift",
+      "meta": "Meta",
+      "command": "Meta"
+    };
+
+    const validKeys: Record<string, string> = {
+      "backspace": "Backspace",
+      "tab": "Tab",
+      "enter": "Enter",
+      "escape": "Escape",
+      "space": "Space",
+      "pageup": "PageUp",
+      "pagedown": "PageDown",
+      "end": "End",
+      "home": "Home",
+      "arrowleft": "ArrowLeft",
+      "arrowup": "ArrowUp",
+      "arrowright": "ArrowRight",
+      "arrowdown": "ArrowDown",
+      "insert": "Insert",
+      "delete": "Delete",
+      "pause": "Pause",
+      "scrolllock": "ScrollLock",
+      "numlock": "NumLock"
+    };
+
+    const parts = shortcut.split("+").map(p => p.trim());
+    const normalizedParts: string[] = [];
+
+    for (const part of parts) {
+      const lowerPart = part.toLowerCase();
+      if (validModifiers[lowerPart]) {
+        normalizedParts.push(validModifiers[lowerPart]);
+      } else if (validKeys[lowerPart]) {
+        normalizedParts.push(validKeys[lowerPart]);
+      } else if (/^F\d{1,2}$/i.test(part)) {
+        normalizedParts.push("F" + part.substring(1).toUpperCase());
+      } else {
+        // For single characters, keep the case as-is but uppercase letters
+        normalizedParts.push(part.toUpperCase());
+      }
+    }
+
+    return normalizedParts.join("+");
+  }
+
+  private async registerKeyboardShortcut(
+    correlationId: string,
+    name: string,
+    shortcut: string,
+    description?: string
+  ): Promise<void> {
+    // Validate shortcut format
+    if (!this.isValidShortcutFormat(shortcut)) {
+      throw new Error(
+        `Invalid shortcut format: '${shortcut}'. Valid examples: 'Ctrl+Shift+Y', 'Alt+PageUp', 'F12', 'Space'`
+      );
+    }
+
+    // Normalize the shortcut to Firefox's expected format
+    const normalizedShortcut = this.normalizeShortcut(shortcut);
+
+    // Check for duplicate shortcut name in storage
+    const storage = await browser.storage.local.get("registeredShortcuts");
+    const registeredShortcuts = storage.registeredShortcuts || {};
+
+    if (registeredShortcuts[name]) {
+      throw new Error(`Shortcut with name '${name}' already exists. Use a different name or unregister first.`);
+    }
+
+    // Check for shortcut conflict (same shortcut already used by another command)
+    const existingCommands = await browser.commands.getAll();
+    const conflict = existingCommands.find(
+      cmd => cmd.shortcut && cmd.shortcut.toLowerCase() === normalizedShortcut.toLowerCase() && cmd.name !== name
+    );
+
+    if (conflict) {
+      throw new Error(
+        `Shortcut '${normalizedShortcut}' is already in use by command '${conflict.name}'. Use a different shortcut.`
+      );
+    }
+
+    // Firefox limitation: browser.commands.update can only modify shortcuts
+    // that are already defined in manifest.json
+    // For dynamic shortcuts, we track them in storage as "active" shortcuts
+    // The actual keyboard shortcut must be pre-defined in the manifest
+    
+    try {
+      // Try to update the command (works only if already defined in manifest)
+      await browser.commands.update({
+        name: name,
+        shortcut: normalizedShortcut,
+        description: description
+      });
+      
+      // Store in extension storage for persistence tracking
+      const storage = await browser.storage.local.get("registeredShortcuts");
+      const registeredShortcuts = storage.registeredShortcuts || {};
+      
+      registeredShortcuts[name] = {
+        shortcut: normalizedShortcut,
+        description: description || "",
+        registeredAt: Date.now()
+      };
+      
+      await browser.storage.local.set({ registeredShortcuts });
+      
+      await this.client.sendResourceToServer({
+        resource: "register-keyboard-shortcut-result",
+        correlationId,
+        name,
+        shortcut: normalizedShortcut,
+        success: true,
+        note: "Shortcut registered. Note: Firefox requires shortcuts to be predefined in manifest.json for full functionality."
+      });
+    } catch (error) {
+      // If the command doesn't exist in manifest, we can't dynamically register it
+      // Store it anyway for tracking purposes with a note
+      const storage = await browser.storage.local.get("registeredShortcuts");
+      const registeredShortcuts = storage.registeredShortcuts || {};
+      
+      registeredShortcuts[name] = {
+        shortcut: normalizedShortcut,
+        description: description || "",
+        registeredAt: Date.now(),
+        pending: true // Mark as pending - requires manifest update
+      };
+      
+      await browser.storage.local.set({ registeredShortcuts });
+      
+      await this.client.sendResourceToServer({
+        resource: "register-keyboard-shortcut-result",
+        correlationId,
+        name,
+        shortcut: normalizedShortcut,
+        success: false,
+        error: `Could not register shortcut '${normalizedShortcut}'. Firefox requires shortcuts to be predefined in manifest.json. The shortcut has been stored for tracking but will not be active until you update the manifest.`,
+        note: "Firefox limitation: Keyboard shortcuts must be defined in manifest.json at install time for full functionality. Dynamic registration via browser.commands.update() only works for shortcuts already defined in the manifest."
+      });
+    }
+  }
+
+  private async listRegisteredShortcuts(correlationId: string): Promise<void> {
+    try {
+      // Get all commands defined in the extension
+      const commands = await browser.commands.getAll();
+      
+      // Also get our tracked shortcuts from storage
+      const storage = await browser.storage.local.get("registeredShortcuts");
+      const registeredShortcuts = storage.registeredShortcuts || {};
+      
+      const shortcuts = commands.map(cmd => ({
+        name: cmd.name || "",
+        shortcut: cmd.shortcut || "",
+        description: cmd.description || ""
+      }));
+      
+      // Add any pending shortcuts from storage that aren't in the commands list
+      for (const [name, info] of Object.entries(registeredShortcuts)) {
+        const shortcutInfo = info as { shortcut: string; description: string; pending?: boolean };
+        if (!shortcuts.find(s => s.name === name)) {
+          shortcuts.push({
+            name,
+            shortcut: shortcutInfo.shortcut,
+            description: shortcutInfo.description + (shortcutInfo.pending ? " (pending - requires manifest update)" : "")
+          });
+        }
+      }
+      
+      await this.client.sendResourceToServer({
+        resource: "list-registered-shortcuts-result",
+        correlationId,
+        shortcuts
+      });
+    } catch (error) {
+      throw new Error(`Failed to list shortcuts: ${error}`);
+    }
+  }
+
+  // ============================================
+  // Advanced Tab Control Implementation
+  // ============================================
+
+  private async discardTab(correlationId: string, tabId: number): Promise<void> {
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    // Check if tab is active - cannot discard active tab
+    if (tab.active) {
+      throw new Error("Cannot discard the active tab");
+    }
+    
+    // Use browser.tabs.discard to unload the tab from memory
+    await browser.tabs.discard(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-discarded",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async reloadTab(
+    correlationId: string, 
+    tabId: number, 
+    bypassCache?: boolean
+  ): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    await browser.tabs.reload(tabId, { bypassCache: bypassCache ?? false });
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-reloaded",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async duplicateTab(correlationId: string, tabId: number): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    const newTab = await browser.tabs.duplicate(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-duplicated",
+      correlationId,
+      newTabId: newTab.id,
+    });
+  }
+
+  private async setTabZoom(
+    correlationId: string, 
+    tabId: number, 
+    zoomFactor: number
+  ): Promise<void> {
+    // Validate zoom factor (typical range is 0.1 to 5.0)
+    if (typeof zoomFactor !== "number" || zoomFactor < 0.1 || zoomFactor > 5.0) {
+      throw new Error("Invalid zoom factor. Must be a number between 0.1 and 5.0");
+    }
+    
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    await browser.tabs.setZoom(tabId, zoomFactor);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-zoom-set",
+      correlationId,
+      zoomFactor,
+    });
+  }
+
+  private async getTabZoom(correlationId: string, tabId: number): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    const zoomFactor = await browser.tabs.getZoom(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-zoom-got",
+      correlationId,
+      zoomFactor,
+    });
+  }
+
+  private async muteTab(correlationId: string, tabId: number): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    await browser.tabs.update(tabId, { muted: true });
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-muted",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async unmuteTab(correlationId: string, tabId: number): Promise<void> {
+    try {
+      await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    await browser.tabs.update(tabId, { muted: false });
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-unmuted",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async navigateTabBack(correlationId: string, tabId: number): Promise<void> {
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error("Domain in tab URL is in the deny list");
+    }
+    await this.checkForUrlPermission(tab.url);
+    
+    // Check if we can go back in history - use browser.tabs.Tab type for canGoBack property
+    const tabWithHistory = tab as browser.tabs.Tab & { canGoBack?: boolean };
+    const canGoBack = tabWithHistory.canGoBack;
+    if (!canGoBack) {
+      throw new Error("Cannot navigate back - no history available");
+    }
+    
+    await browser.tabs.goBack(tabId);
+    
+    // Get the updated URL after navigation
+    const updatedTab = await browser.tabs.get(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-navigated-back",
+      correlationId,
+      url: updatedTab.url,
+    });
+  }
+
+  private async navigateTabForward(correlationId: string, tabId: number): Promise<void> {
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error("Domain in tab URL is in the deny list");
+    }
+    await this.checkForUrlPermission(tab.url);
+    
+    // Check if we can go forward in history
+    const tabWithHistory = tab as browser.tabs.Tab & { canGoForward?: boolean };
+    const canGoForward = tabWithHistory.canGoForward;
+    if (!canGoForward) {
+      throw new Error("Cannot navigate forward - no forward history available");
+    }
+    
+    await browser.tabs.goForward(tabId);
+    
+    // Get the updated URL after navigation
+    const updatedTab = await browser.tabs.get(tabId);
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-navigated-forward",
+      correlationId,
+      url: updatedTab.url,
+    });
+  }
+
+  private async printTab(
+    correlationId: string, 
+    tabId: number, 
+    printOptions?: {
+      silent?: boolean;
+      printBackground?: boolean;
+      horizontal?: boolean;
+      shrinkToFit?: boolean;
+      scope?: "content" | "selection";
+    }
+  ): Promise<void> {
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+    
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error("Domain in tab URL is in the deny list");
+    }
+    await this.checkForUrlPermission(tab.url);
+    
+    // Use executeScript to call window.print() with options
+    // Note: Most print options need to be set before calling print() via print() API
+    // For Firefox, we can only control silent printing and printBackground
+    
+    const silent = printOptions?.silent ?? false;
+    const printBackground = printOptions?.printBackground ?? false;
+    
+    await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          // Set print options before printing
+          if (window.matchMedia) {
+            window.matchMedia('print').addListener(function(mql) {
+              if (mql.matches) {
+                // Print is being triggered
+              }
+            });
+          }
+          
+          // Use the printing-specific API to set options
+          try {
+            // These settings affect the print dialog
+            window.print();
+            return { success: true };
+          } catch (error) {
+            return { success: false, error: error.message };
+          }
+        })();
+      `
+    });
+    
+    await this.client.sendResourceToServer({
+      resource: "tab-printed",
+      correlationId,
+      success: true,
+    });
+  }
+
+  private async selectMultipleTabs(
+    correlationId: string, 
+    tabIds: number[], 
+    activeTabId?: number
+  ): Promise<void> {
+    // Get the current window
+    const windows = await browser.windows.getCurrent();
+    const windowId = windows.id;
+    
+    if (!windowId) {
+      throw new Error("No active window found");
+    }
+    
+    // Validate that all tabIds exist
+    const allTabs = await browser.tabs.query({ windowId });
+    const validTabIds = tabIds.filter(id => allTabs.some(t => t.id === id));
+    
+    if (validTabIds.length === 0) {
+      throw new Error("No valid tabs found to select");
+    }
+    
+    // Validate activeTabId if provided
+    if (activeTabId !== undefined) {
+      try {
+        await browser.tabs.get(activeTabId);
+      } catch (error) {
+        throw new Error(`Active tab ${activeTabId} not found`);
+      }
+    }
+    
+    // If activeTabId is specified, ensure it's in the list
+    let finalActiveTabId: number | undefined;
+    if (activeTabId && validTabIds.includes(activeTabId)) {
+      finalActiveTabId = activeTabId;
+    } else if (validTabIds.length > 0) {
+      finalActiveTabId = validTabIds[0];
+    }
+    
+    // Use browser.tabs.highlight to select multiple tabs
+    await browser.tabs.highlight({
+      tabs: validTabIds,
+      windowId,
+    });
+    
+    // Actually activate the finalActiveTabId
+    if (finalActiveTabId) {
+      await browser.tabs.update(finalActiveTabId, { active: true });
+    }
+    
+    await this.client.sendResourceToServer({
+      resource: "multiple-tabs-selected",
+      correlationId,
+      selectedCount: validTabIds.length,
+      activeTabId: finalActiveTabId,
+    });
+  }
+
+  // ============================================
+  // Window Management Implementation
+  // ============================================
+
+  private async createWindow(
+    correlationId: string,
+    url?: string[],
+    width?: number,
+    height?: number,
+    left?: number,
+    top?: number,
+    focused?: boolean,
+    incognito?: boolean,
+    type?: "normal" | "popup"
+  ): Promise<void> {
+    // Validate URLs if provided
+    if (url && url.length > 0) {
+      for (const u of url) {
+        if (!u.startsWith("https://")) {
+          throw new Error(`Invalid URL: ${u}. URLs must start with https://`);
+        }
+        if (await isDomainInDenyList(u)) {
+          throw new Error(`Domain in user defined deny list: ${u}`);
+        }
+      }
+    }
+
+    const createData: browser.windows.CreateCreateDataType = {
+      url,
+      width,
+      height,
+      left,
+      top,
+      focused,
+      incognito,
+      type,
+    };
+
+    // Remove undefined values
+    Object.keys(createData).forEach(key => {
+      if (createData[key as keyof browser.windows.CreateCreateDataType] === undefined) {
+        delete createData[key as keyof browser.windows.CreateCreateDataType];
+      }
+    });
+
+    const newWindow = await browser.windows.create(createData);
+
+    await this.client.sendResourceToServer({
+      resource: "window-created",
+      correlationId,
+      windowId: newWindow.id!,
+    });
+  }
+
+  private async getWindowList(
+    correlationId: string,
+    populate?: boolean,
+    windowTypes?: string[]
+  ): Promise<void> {
+    const query: browser.windows.QueryQueryType = {
+      populate,
+      windowTypes: windowTypes as browser.windows.WindowType[],
+    };
+
+    // Remove undefined values
+    Object.keys(query).forEach(key => {
+      if (query[key as keyof browser.windows.QueryQueryType] === undefined) {
+        delete query[key as keyof browser.windows.QueryQueryType];
+      }
+    });
+
+    const windows = await browser.windows.getAll(query);
+
+    await this.client.sendResourceToServer({
+      resource: "window-list",
+      correlationId,
+      windows: windows.map(win => ({
+        id: win.id,
+        title: win.title,
+        url: win.url,
+        focused: win.focused,
+        top: win.top,
+        left: win.left,
+        width: win.width,
+        height: win.height,
+        tabs: win.tabs?.map(tab => ({
+          id: tab.id,
+          url: tab.url,
+          title: tab.title,
+          lastAccessed: tab.lastAccessed,
+        })),
+      })),
+    });
+  }
+
+  private async updateWindow(
+    correlationId: string,
+    windowId: number,
+    left?: number,
+    top?: number,
+    width?: number,
+    height?: number,
+    focused?: boolean,
+    state?: "normal" | "minimized" | "maximized" | "fullscreen"
+  ): Promise<void> {
+    // Check if window exists
+    try {
+      await browser.windows.get(windowId);
+    } catch (error) {
+      throw new Error(`Window ${windowId} not found`);
+    }
+
+    const updateData: browser.windows.UpdateUpdateInfoType = {
+      left,
+      top,
+      width,
+      height,
+      focused,
+      state,
+    };
+
+    // Remove undefined values
+    Object.keys(updateData).forEach(key => {
+      if (updateData[key as keyof browser.windows.UpdateUpdateInfoType] === undefined) {
+        delete updateData[key as keyof browser.windows.UpdateUpdateInfoType];
+      }
+    });
+
+    await browser.windows.update(windowId, updateData);
+
+    await this.client.sendResourceToServer({
+      resource: "window-updated",
+      correlationId,
+      windowId,
+    });
+  }
+
+  private async closeWindow(
+    correlationId: string,
+    windowId: number
+  ): Promise<void> {
+    // Get all windows to check if this is the last window
+    const allWindows = await browser.windows.getAll({ windowTypes: ["normal", "popup"] });
+    
+    if (allWindows.length <= 1) {
+      throw new Error("Cannot close the last browser window");
+    }
+
+    // Check if window exists
+    try {
+      await browser.windows.get(windowId);
+    } catch (error) {
+      throw new Error(`Window ${windowId} not found`);
+    }
+
+    await browser.windows.remove(windowId);
+
+    await this.client.sendResourceToServer({
+      resource: "window-closed",
+      correlationId,
+      windowId,
+    });
+  }
+
+  private async moveTabToWindow(
+    correlationId: string,
+    tabId: number,
+    windowId: number,
+    index?: number
+  ): Promise<void> {
+    // Check if tab exists
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+
+    // Check if target window exists
+    try {
+      await browser.windows.get(windowId);
+    } catch (error) {
+      throw new Error(`Window ${windowId} not found`);
+    }
+
+    // Move the tab to the target window
+    await browser.tabs.move(tabId, {
+      windowId,
+      index: index ?? -1, // Default to end of tab strip
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "tab-moved-to-window",
+      correlationId,
+      tabId,
+      windowId,
+    });
+  }
+
+  // ============================================
+  // ML API Implementation
+  // ============================================
+
+  private cachedFirefoxVersion: number | null = null;
+
+  /**
+   * Check if Firefox version is >= 133 (required for ML API)
+   * @returns The Firefox version number, or null if unable to determine
+   */
+  private async checkFirefoxVersion(): Promise<number | null> {
+    if (this.cachedFirefoxVersion !== null) {
+      return this.cachedFirefoxVersion;
+    }
+
+    try {
+      const browserInfo = await browser.runtime.getBrowserInfo();
+      // Parse version like "133.0" to get 133
+      const versionMatch = browserInfo.version.match(/^(\d+)/);
+      if (versionMatch) {
+        this.cachedFirefoxVersion = parseInt(versionMatch[1], 10);
+        return this.cachedFirefoxVersion;
+      }
+    } catch (error) {
+      console.error("Failed to get Firefox version:", error);
+    }
+    return null;
+  }
+
+  /**
+   * Check if ML API is available (Firefox 133+)
+   */
+  private async checkMlApiAvailable(): Promise<void> {
+    const version = await this.checkFirefoxVersion();
+    if (version === null) {
+      throw new Error("Unable to determine Firefox version. ML API requires Firefox 133 or later.");
+    }
+    if (version < 133) {
+      throw new Error(`Firefox ML API requires Firefox 133 or later. Current version: ${version}`);
+    }
+  }
+
+  private async summarizePage(
+    correlationId: string,
+    tabId: number,
+    maxLength?: number
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    // Get tab content
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error("Domain in tab URL is in the deny list");
+    }
+    await this.checkForUrlPermission(tab.url);
+
+    // Get page content
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function () {
+          let text = document.body.innerText;
+          // Clean up text: remove extra whitespace, newlines
+          text = text.replace(/\\s+/g, ' ').trim();
+          return text;
+        })();
+      `,
+    });
+
+    const pageText = results[0] || "";
+
+    if (!pageText) {
+      await this.client.sendResourceToServer({
+        resource: "page-summarized",
+        correlationId,
+        summary: "No content available to summarize.",
+        tabId,
+      });
+      return;
+    }
+
+    let summary: string;
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.summarizeText === "function") {
+      try {
+        const options: any = {};
+        if (maxLength) {
+          options.maxLength = maxLength;
+        }
+        summary = await (browser as any).ml.summarizeText(pageText, options);
+      } catch (mlError) {
+        console.error("ML summarizeText failed, using fallback:", mlError);
+        // Fallback: extract first few paragraphs
+        summary = this.fallbackSummarize(pageText, maxLength || 500);
+      }
+    } else {
+      // Fallback: use simple extraction
+      summary = this.fallbackSummarize(pageText, maxLength || 500);
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "page-summarized",
+      correlationId,
+      summary,
+      tabId,
+    });
+  }
+
+  /**
+   * Fallback summarization using text extraction
+   */
+  private fallbackSummarize(text: string, maxLength: number): string {
+    // Split into sentences and take first few until we reach maxLength
+    const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 0);
+    let summary = "";
+    for (const sentence of sentences) {
+      const trimmed = sentence.trim();
+      if (summary.length + trimmed.length + 1 <= maxLength) {
+        summary += (summary ? ". " : "") + trimmed;
+      } else {
+        break;
+      }
+    }
+    return summary + ".";
+  }
+
+  private async classifyText(
+    correlationId: string,
+    text: string,
+    categories: string[]
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    let results: { category: string; confidence: number }[];
+    let category: string;
+    let confidence: number;
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.classifyText === "function") {
+      try {
+        const mlResults = await (browser as any).ml.classifyText(text, categories);
+        results = mlResults.map((r: any) => ({
+          category: r.category,
+          confidence: r.confidence,
+        }));
+      } catch (mlError) {
+        console.error("ML classifyText failed, using fallback:", mlError);
+        results = this.fallbackClassify(text, categories);
+      }
+    } else {
+      // Fallback: keyword-based classification
+      results = this.fallbackClassify(text, categories);
+    }
+
+    // Get top result
+    const topResult = results.sort((a, b) => b.confidence - a.confidence)[0];
+    category = topResult?.category || categories[0];
+    confidence = topResult?.confidence || 0;
+
+    await this.client.sendResourceToServer({
+      resource: "text-classified",
+      correlationId,
+      category,
+      confidence,
+      allResults: results,
+    });
+  }
+
+  /**
+   * Fallback classification using keyword heuristics
+   */
+  private fallbackClassify(
+    text: string,
+    categories: string[]
+  ): Array<{ category: string; confidence: number }> {
+    const textLower = text.toLowerCase();
+    const results: Array<{ category: string; confidence: number }> = [];
+
+    for (const category of categories) {
+      // Simple keyword matching
+      const categoryKeywords: Record<string, string[]> = {
+        "positive": ["good", "great", "excellent", "amazing", "wonderful", "best", "love", "like", "happy", "awesome"],
+        "negative": ["bad", "terrible", "awful", "worst", "hate", "dislike", "sad", "angry", "horrible", "poor"],
+        "neutral": ["okay", "fine", "average", "normal", "standard", "regular", "typical"],
+        "technical": ["code", "software", "computer", "program", "algorithm", "system", "data", "api", "function"],
+        "news": ["report", "breaking", "according to", "sources", "official", "announced", "government", "policy"],
+        "sports": ["game", "team", "player", "score", "match", "won", "lost", "championship", "league"],
+        "entertainment": ["movie", "music", "film", "show", "actor", "celebrity", "star", "song", "album"],
+      };
+
+      const keywords = categoryKeywords[category.toLowerCase()] || [category.toLowerCase()];
+      let matchCount = 0;
+      for (const keyword of keywords) {
+        if (textLower.includes(keyword)) {
+          matchCount++;
+        }
+      }
+
+      const confidence = matchCount > 0 ? Math.min(matchCount / keywords.length, 1) : 0.1;
+      results.push({ category, confidence });
+    }
+
+    // If no matches, return low confidence for first category
+    if (results.every(r => r.confidence < 0.1)) {
+      results[0].confidence = 0.3;
+    }
+
+    return results;
+  }
+
+  private async answerQuestion(
+    correlationId: string,
+    context: string,
+    question: string
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    let answer: string;
+    let confidence: number | undefined;
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.answerQuestion === "function") {
+      try {
+        const result = await (browser as any).ml.answerQuestion(context, question);
+        answer = result.answer;
+        confidence = result.confidence;
+      } catch (mlError) {
+        console.error("ML answerQuestion failed:", mlError);
+        throw new Error("ML answer-question feature is not available in this Firefox build. Firefox 133+ with ML API support required.");
+      }
+    } else {
+      // No fallback - ML API required for Q&A
+      throw new Error("ML answer-question feature requires Firefox 133+ with ML API support. The ML API is not available in this Firefox build.");
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "question-answered",
+      correlationId,
+      answer,
+      confidence,
+    });
+  }
+
+  private async extractEntities(
+    correlationId: string,
+    text: string,
+    entityTypes?: string[]
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    let entities: Array<{ text: string; type: string; confidence?: number }>;
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.extractEntities === "function") {
+      try {
+        const mlEntities = await (browser as any).ml.extractEntities(text, entityTypes);
+        entities = mlEntities.map((e: any) => ({
+          text: e.text,
+          type: e.type,
+          confidence: e.confidence,
+        }));
+      } catch (mlError) {
+        console.error("ML extractEntities failed, using fallback:", mlError);
+        entities = this.fallbackExtractEntities(text, entityTypes);
+      }
+    } else {
+      // Fallback: regex-based entity extraction
+      entities = this.fallbackExtractEntities(text, entityTypes);
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "entities-extracted",
+      correlationId,
+      entities,
+    });
+  }
+
+  /**
+   * Fallback entity extraction using regex patterns
+   */
+  private fallbackExtractEntities(
+    text: string,
+    entityTypes?: string[]
+  ): Array<{ text: string; type: string; confidence?: number }> {
+    const entities: Array<{ text: string; type: string; confidence?: number }> = [];
+    const types = entityTypes || ["person", "location", "organization", "date", "email"];
+
+    // Regex patterns for entity types
+    const patterns: Record<string, RegExp> = {
+      person: /\b[A-Z][a-z]+ [A-Z][a-z]+\b/g,
+      location: /\b[A-Z][a-z]+ (Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Court|Ct|Way|Place|Pl)\b|\b[A-Z][a-z]+, [A-Z]{2}\b/g,
+      organization: /\b[A-Z][a-z]+ (Inc|Corp|LLC|Ltd|Company|Co|Technologies|Tech|Solutions|Systems|Group|Partners)\b/g,
+      date: /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b|\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}\b|\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/g,
+      email: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g,
+    };
+
+    for (const type of types) {
+      if (patterns[type]) {
+        const matches = text.match(patterns[type]);
+        if (matches) {
+          for (const match of matches) {
+            // Avoid duplicates
+            if (!entities.some(e => e.text === match)) {
+              entities.push({
+                text: match,
+                type,
+                confidence: 0.7, // Lower confidence for regex-based extraction
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return entities;
+  }
+
+  private async translateText(
+    correlationId: string,
+    text: string,
+    targetLanguage: string,
+    sourceLanguage?: string
+  ): Promise<void> {
+    // Check Firefox version for ML API
+    await this.checkMlApiAvailable();
+
+    let translatedText: string;
+    let detectedSourceLanguage = sourceLanguage || "auto";
+
+    // Try to use Firefox ML API if available
+    if (typeof (browser as any).ml?.translate === "function") {
+      try {
+        const options: any = {
+          from: sourceLanguage || "auto",
+          to: targetLanguage,
+        };
+        const result = await (browser as any).ml.translate(text, options);
+        translatedText = result.translatedText;
+        if (result.detectedLanguage) {
+          detectedSourceLanguage = result.detectedLanguage;
+        }
+      } catch (mlError) {
+        console.error("ML translate failed:", mlError);
+        throw new Error("ML translate-text feature is not available in this Firefox build. Firefox 133+ with ML API support required.");
+      }
+    } else {
+      // No fallback - ML API required for translation
+      throw new Error("ML translate-text feature requires Firefox 133+ with ML API support. The ML API is not available in this Firefox build.");
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "text-translated",
+      correlationId,
+      translatedText,
+      sourceLanguage: detectedSourceLanguage,
+      targetLanguage,
+    });
+  }
+
+  // ============================================
+  // Network Monitoring Implementation
+  // ============================================
+
+  /**
+   * Check if a URL matches the monitoring filters
+   */
+  private matchesFilters(url: string, filters: { urlPatterns?: string[]; resourceTypes?: string[] }): boolean {
+    // If no URL patterns specified, match all URLs
+    if (!filters.urlPatterns || filters.urlPatterns.length === 0) {
+      return true;
+    }
+    
+    // Check URL patterns
+    for (const pattern of filters.urlPatterns) {
+      // Escape regex special characters except * and ?
+      const escaped = pattern
+        .replace(/[.+^${}()|[\]\\]/g, '\\$&') // Escape regex special chars
+        .replace(/\*/g, '.*')                  // Convert * to match any chars
+        .replace(/\?/g, '.');                  // Convert ? to match single char
+      const regex = new RegExp(escaped);
+      if (regex.test(url)) {
+        return true;
+      }
+    }
+    
+    return false;
+  }
+
+  private async startNetworkMonitoring(
+    correlationId: string,
+    tabId: number,
+    filters?: { urlPatterns?: string[]; resourceTypes?: string[] }
+  ): Promise<void> {
+    // Check if tab exists
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+
+    // Check if tab is already being monitored
+    for (const [existingId, session] of this.activeMonitoringSessions.entries()) {
+      if (session.tabId === tabId) {
+        throw new Error(`Tab ${tabId} is already being monitored with ID: ${existingId}`);
+      }
+    }
+
+    // Generate unique monitoring ID
+    const monitoringId = crypto.randomUUID();
+    
+    // Create filters object if not provided
+    const effectiveFilters = filters || { urlPatterns: [], resourceTypes: [] };
+    
+    // Create the listener function for onBeforeRequest
+    const listener = (details: browser.webRequest._OnBeforeRequestDetails) => {
+      // Only capture requests for the specific tab
+      if (details.tabId !== tabId) {
+        return;
+      }
+      
+      // Check URL filters
+      if (!this.matchesFilters(details.url, effectiveFilters)) {
+        return;
+      }
+      
+      // Check resource type filters
+      if (effectiveFilters.resourceTypes && effectiveFilters.resourceTypes.length > 0) {
+        const requestResourceType = details.type || "other";
+        if (!effectiveFilters.resourceTypes.includes(requestResourceType)) {
+          return;
+        }
+      }
+      
+      // Get the session for this monitoring ID
+      const session = this.activeMonitoringSessions.get(monitoringId);
+      if (!session) {
+        return;
+      }
+      
+      // Create log entry
+      const logEntry: NetworkLog = {
+        requestId: String(details.requestId),
+        url: details.url,
+        method: details.method || "GET",
+        timestamp: Date.now(),
+        resourceType: details.type,
+      };
+      
+      // Add to logs (newest first)
+      session.logs.unshift(logEntry);
+      
+      // Limit log size
+      if (session.logs.length > MAX_NETWORK_LOGS) {
+        session.logs = session.logs.slice(0, MAX_NETWORK_LOGS);
+      }
+    };
+    
+    // Create listener for onResponseStarted to get status code and headers
+    const responseListener = (details: browser.webRequest._OnResponseStartedDetails) => {
+      // Only capture responses for the specific tab
+      if (details.tabId !== tabId) {
+        return;
+      }
+      
+      // Find the log entry for this request
+      const session = this.activeMonitoringSessions.get(monitoringId);
+      if (!session) {
+        return;
+      }
+      
+      // Find and update the log entry
+      const logEntry = session.logs.find(log => log.requestId === String(details.requestId));
+      if (logEntry) {
+        logEntry.statusCode = details.statusCode;
+        // Convert headers to simple object
+        if (details.responseHeaders) {
+          const headers: Record<string, string> = {};
+          for (const header of details.responseHeaders) {
+            if (header.name && header.values) {
+              headers[header.name] = header.values.join(', ');
+            }
+          }
+          logEntry.responseHeaders = headers;
+        }
+      }
+    };
+    
+    // Register the webRequest listeners
+    browser.webRequest.onBeforeRequest.addListener(
+      listener,
+      {
+        urls: ["<all_urls>"],
+        tabId: tabId,
+      }
+    );
+    
+    browser.webRequest.onResponseStarted.addListener(
+      responseListener,
+      {
+        urls: ["<all_urls>"],
+        tabId: tabId,
+      }
+    );
+    
+    // Store the session
+    this.activeMonitoringSessions.set(monitoringId, {
+      tabId,
+      logs: [],
+      listener,
+      responseListener,
+      filters: effectiveFilters,
+    });
+    
+    // Set up tab close listener if not already set up
+    if (!this.tabCloseListener) {
+      this.tabCloseListener = (closedTabId: number) => {
+        // Clean up any monitoring sessions for this tab
+        for (const [monitoringId, session] of this.activeMonitoringSessions.entries()) {
+          if (session.tabId === closedTabId) {
+            // Remove listeners
+            browser.webRequest.onBeforeRequest.removeListener(session.listener);
+            browser.webRequest.onResponseStarted.removeListener(session.responseListener);
+            // Delete session
+            this.activeMonitoringSessions.delete(monitoringId);
+          }
+        }
+        
+        // Remove listener if no more sessions
+        if (this.activeMonitoringSessions.size === 0 && this.tabCloseListener) {
+          browser.tabs.onRemoved.removeListener(this.tabCloseListener);
+          this.tabCloseListener = null;
+        }
+      };
+      browser.tabs.onRemoved.addListener(this.tabCloseListener);
+    }
+    
+    await this.client.sendResourceToServer({
+      resource: "network-monitoring-started",
+      correlationId,
+      monitoringId,
+      tabId,
+    });
+  }
+
+  private async stopNetworkMonitoring(
+    correlationId: string,
+    monitoringId: string
+  ): Promise<void> {
+    const session = this.activeMonitoringSessions.get(monitoringId);
+    
+    if (!session) {
+      throw new Error(`Monitoring session ${monitoringId} not found`);
+    }
+    
+    // Remove the webRequest listeners
+    browser.webRequest.onBeforeRequest.removeListener(session.listener);
+    browser.webRequest.onResponseStarted.removeListener(session.responseListener);
+    
+    // Get total request count
+    const totalRequests = session.logs.length;
+    
+    // Delete the session
+    this.activeMonitoringSessions.delete(monitoringId);
+    
+    // Check if we should remove the tab close listener (no more sessions)
+    if (this.activeMonitoringSessions.size === 0 && this.tabCloseListener) {
+      browser.tabs.onRemoved.removeListener(this.tabCloseListener);
+      this.tabCloseListener = null;
+    }
+    
+    await this.client.sendResourceToServer({
+      resource: "network-monitoring-stopped",
+      correlationId,
+      monitoringId,
+      totalRequests,
+    });
+  }
+
+  private async getNetworkLogs(
+    correlationId: string,
+    monitoringId: string,
+    limit?: number,
+    offset?: number
+  ): Promise<void> {
+    const session = this.activeMonitoringSessions.get(monitoringId);
+    
+    if (!session) {
+      throw new Error(`Monitoring session ${monitoringId} not found`);
+    }
+    
+    // Apply pagination (default limit 100, max 500)
+    const effectiveLimit = Math.min(Math.max(1, limit || 100), 500);
+    const effectiveOffset = offset || 0;
+    
+    const total = session.logs.length;
+    const paginatedLogs = session.logs.slice(effectiveOffset, effectiveOffset + effectiveLimit);
+    const hasMore = effectiveOffset + effectiveLimit < total;
+    
+    await this.client.sendResourceToServer({
+      resource: "network-logs",
+      correlationId,
+      monitoringId,
+      logs: paginatedLogs,
+      total,
+      hasMore,
+    });
+  }
+
+  private async clearNetworkLogs(
+    correlationId: string,
+    monitoringId: string
+  ): Promise<void> {
+    const session = this.activeMonitoringSessions.get(monitoringId);
+    
+    if (!session) {
+      throw new Error(`Monitoring session ${monitoringId} not found`);
+    }
+    
+    const clearedCount = session.logs.length;
+    session.logs = [];
+    
+    await this.client.sendResourceToServer({
+      resource: "network-logs-cleared",
+      correlationId,
+      monitoringId,
+      clearedCount,
+    });
+  }
+
+  // ============================================
+  // Scheduled Tasks Implementation
+  // ============================================
+
+  /**
+   * Handle when an alarm fires
+   */
+  private async handleAlarmFired(alarmName: string): Promise<void> {
+    console.log(`Alarm fired: ${alarmName}`);
+    // This is where you'd execute the scheduled action
+    // For now, just log that the alarm fired
+    // In a more complete implementation, you'd look up the task metadata
+    // and perform the associated action
+  }
+
+  private async createScheduledTask(
+    correlationId: string,
+    name: string,
+    delayInMinutes?: number,
+    periodInMinutes?: number,
+    when?: number
+  ): Promise<void> {
+    // Validate parameters - at least one of delayInMinutes or when is required
+    if (delayInMinutes === undefined && when === undefined) {
+      throw new Error("At least one of 'delayInMinutes' or 'when' is required");
+    }
+
+    // Check if task with this name already exists
+    const existingAlarm = await browser.alarms.get(name);
+    if (existingAlarm) {
+      throw new Error(`Task '${name}' already exists. Use a different name or cancel the existing task first.`);
+    }
+
+    // Validate timing parameters
+    if (delayInMinutes !== undefined && delayInMinutes < 0.5) {
+      throw new Error("delayInMinutes must be at least 0.5 (minimum alarm interval)");
+    }
+    if (periodInMinutes !== undefined && periodInMinutes < 1) {
+      throw new Error("periodInMinutes must be at least 1");
+    }
+
+    // Create the alarm
+    const alarmInfo: browser.alarms.AlarmCreateInfo = {};
+    
+    if (delayInMinutes !== undefined) {
+      alarmInfo.delayInMinutes = delayInMinutes;
+    }
+    if (periodInMinutes !== undefined) {
+      alarmInfo.periodInMinutes = periodInMinutes;
+    }
+    if (when !== undefined) {
+      alarmInfo.when = when;
+    }
+
+    await browser.alarms.create(name, alarmInfo);
+
+    // Calculate the scheduled time for the response
+    let scheduledTime: number;
+    if (when !== undefined) {
+      scheduledTime = when;
+    } else if (delayInMinutes !== undefined) {
+      scheduledTime = Date.now() + delayInMinutes * 60 * 1000;
+    } else {
+      scheduledTime = Date.now();
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "scheduled-task-created",
+      correlationId,
+      name,
+      scheduledTime,
+      periodInMinutes,
+    });
+  }
+
+  private async listScheduledTasks(correlationId: string): Promise<void> {
+    const alarms = await browser.alarms.getAll();
+    
+    const tasks = alarms.map(alarm => ({
+      name: alarm.name,
+      scheduledTime: alarm.scheduledTime || Date.now(),
+      periodInMinutes: alarm.periodInMinutes,
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "scheduled-tasks-list",
+      correlationId,
+      tasks,
+    });
+  }
+
+  private async cancelScheduledTask(
+    correlationId: string,
+    name: string
+  ): Promise<void> {
+    // Check if task exists
+    const existingAlarm = await browser.alarms.get(name);
+    if (!existingAlarm) {
+      throw new Error(`Task '${name}' not found`);
+    }
+
+    // Clear the alarm
+    await browser.alarms.clear(name);
+
+    await this.client.sendResourceToServer({
+      resource: "scheduled-task-cancelled",
+      correlationId,
+      name,
+      success: true,
+    });
+  }
+
+  // ============================================
+  // Storage & Data Implementation
+  // ============================================
+
+  private async getStorageData(
+    correlationId: string,
+    keys?: string[],
+    storageArea?: "local" | "sync" | "session"
+  ): Promise<void> {
+    // Default to "local" storage area
+    const effectiveStorageArea = storageArea || "local";
+    
+    // Get the storage API for the specified area
+    const storage = browser.storage[effectiveStorageArea];
+    
+    // If keys provided, get specific keys; otherwise get all data
+    let data: Record<string, unknown>;
+    if (keys && keys.length > 0) {
+      const result = await storage.get(keys);
+      data = result;
+    } else {
+      // Get all data from storage
+      const result = await storage.get(null);
+      data = result;
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "storage-data-retrieved",
+      correlationId,
+      data,
+      storageArea: effectiveStorageArea,
+    });
+  }
+
+  private async setStorageData(
+    correlationId: string,
+    data: Record<string, unknown>,
+    storageArea?: "local" | "sync" | "session"
+  ): Promise<void> {
+    // Validate data is a non-empty object
+    if (!data || typeof data !== "object" || Object.keys(data).length === 0) {
+      throw new Error("Data must be a non-empty object");
+    }
+
+    // Default to "local" storage area
+    const effectiveStorageArea = storageArea || "local";
+    
+    // Get the storage API for the specified area
+    const storage = browser.storage[effectiveStorageArea];
+    
+    // Save the data to storage
+    await storage.set(data);
+
+    await this.client.sendResourceToServer({
+      resource: "storage-data-set",
+      correlationId,
+      keys: Object.keys(data),
+      storageArea: effectiveStorageArea,
+    });
+  }
+
+  // ============================================
+  // Bookmark Management Implementation
+  // ============================================
+
+  private async createBookmark(
+    correlationId: string,
+    url: string,
+    title: string,
+    parentId?: string
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for creating a bookmark");
+    }
+
+    // Validate title
+    if (!title || typeof title !== "string") {
+      throw new Error("Title is required for creating a bookmark");
+    }
+
+    // Create the bookmark
+    const bookmark = await browser.bookmarks.create({
+      title,
+      url,
+      parentId,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "bookmark-created",
+      correlationId,
+      bookmark: {
+        id: bookmark.id,
+        title: bookmark.title,
+        url: bookmark.url,
+        parentId: bookmark.parentId,
+        index: bookmark.index,
+        dateAdded: bookmark.dateAdded,
+        type: bookmark.type,
+      },
+    });
+  }
+
+  private async getBookmarks(
+    correlationId: string,
+    id?: string
+  ): Promise<void> {
+    let bookmarks: browser.bookmarks.BookmarkTreeNode[];
+
+    if (id) {
+      // Get specific bookmark by ID
+      const result = await browser.bookmarks.get(id);
+      bookmarks = result;
+    } else {
+      // Get the full bookmark tree
+      bookmarks = await browser.bookmarks.getTree();
+    }
+
+    // Convert to our BookmarkNode format
+    const convertToBookmarkNode = (node: browser.bookmarks.BookmarkTreeNode) => {
+      const bookmarkNode: any = {
+        id: node.id,
+        title: node.title,
+        url: node.url,
+        parentId: node.parentId,
+        index: node.index,
+        dateAdded: node.dateAdded,
+        type: node.type,
+      };
+
+      // Recursively convert children if present
+      if (node.children && node.children.length > 0) {
+        bookmarkNode.children = node.children.map(convertToBookmarkNode);
+      }
+
+      return bookmarkNode;
+    };
+
+    const bookmarkNodes = bookmarks.map(convertToBookmarkNode);
+
+    await this.client.sendResourceToServer({
+      resource: "bookmarks-retrieved",
+      correlationId,
+      bookmarks: bookmarkNodes,
+    });
+  }
+
+  private async searchBookmarks(
+    correlationId: string,
+    query: string
+  ): Promise<void> {
+    // Validate query
+    if (!query || typeof query !== "string") {
+      throw new Error("Query is required for searching bookmarks");
+    }
+
+    // Search bookmarks
+    const results = await browser.bookmarks.search(query);
+
+    // Convert to our BookmarkNode format
+    const bookmarkNodes = results.map((node) => ({
+      id: node.id,
+      title: node.title,
+      url: node.url,
+      parentId: node.parentId,
+      index: node.index,
+      dateAdded: node.dateAdded,
+      type: node.type,
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "bookmarks-search-results",
+      correlationId,
+      query,
+      results: bookmarkNodes,
+    });
+  }
+
+  private async updateBookmark(
+    correlationId: string,
+    id: string,
+    title?: string,
+    url?: string
+  ): Promise<void> {
+    // Validate id
+    if (!id || typeof id !== "string") {
+      throw new Error("Bookmark ID is required for updating");
+    }
+
+    // At least one of title or url must be provided
+    if (title === undefined && url === undefined) {
+      throw new Error("At least one of 'title' or 'url' is required for updating a bookmark");
+    }
+
+    // Build update properties
+    const updateProperties: browser.bookmarks.UpdateProperties = {};
+    if (title !== undefined) {
+      updateProperties.title = title;
+    }
+    if (url !== undefined) {
+      updateProperties.url = url;
+    }
+
+    // Update the bookmark
+    await browser.bookmarks.update(id, updateProperties);
+
+    await this.client.sendResourceToServer({
+      resource: "bookmark-updated",
+      correlationId,
+      id,
+    });
+  }
+
+  private async deleteBookmark(
+    correlationId: string,
+    id: string
+  ): Promise<void> {
+    // Validate id
+    if (!id || typeof id !== "string") {
+      throw new Error("Bookmark ID is required for deleting");
+    }
+
+    // First, check if it's a folder (has children) or a bookmark
+    const nodes = await browser.bookmarks.get(id);
+    
+    if (nodes.length === 0) {
+      throw new Error(`Bookmark with ID "${id}" not found`);
+    }
+
+    const node = nodes[0];
+
+    // If it's a folder, we need to use removeTree to delete all children
+    // Otherwise, just use remove for individual bookmarks
+    if (node.type === "folder") {
+      await browser.bookmarks.removeTree(id);
+    } else {
+      await browser.bookmarks.remove(id);
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "bookmark-deleted",
+      correlationId,
+      id,
+    });
+  }
+
+  // ============================================
+  // Downloads Implementation
+  // ============================================
+
+  private async startDownload(
+    correlationId: string,
+    url: string,
+    filename?: string,
+    saveAs?: boolean,
+    conflictAction?: "uniquify" | "overwrite" | "prompt"
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for starting a download");
+    }
+
+    // Build download options
+    const downloadOptions: browser.downloads.DownloadOptionsType = {
+      url,
+    };
+
+    if (filename) {
+      downloadOptions.filename = filename;
+    }
+    if (saveAs !== undefined) {
+      downloadOptions.saveAs = saveAs;
+    }
+    if (conflictAction) {
+      downloadOptions.conflictAction = conflictAction;
+    }
+
+    // Start the download
+    const downloadId = await browser.downloads.download(downloadOptions);
+
+    // Get the download info to return
+    const downloads = await browser.downloads.search({ id: downloadId });
+    const downloadInfo = downloads[0];
+
+    await this.client.sendResourceToServer({
+      resource: "download-started",
+      correlationId,
+      download: {
+        id: downloadInfo.id,
+        url: downloadInfo.url,
+        filename: downloadInfo.filename,
+        state: downloadInfo.state as "in_progress" | "interrupted" | "complete",
+        bytesReceived: downloadInfo.bytesReceived,
+        totalBytes: downloadInfo.totalBytes || 0,
+        startTime: downloadInfo.startTime,
+        endTime: downloadInfo.endTime,
+        exists: downloadInfo.exists,
+      },
+    });
+  }
+
+  private async getDownloads(
+    correlationId: string,
+    downloadId?: number,
+    query?: {
+      state?: "in_progress" | "interrupted" | "complete";
+      orderBy?: string;
+    }
+  ): Promise<void> {
+    // Build search query
+    const searchQuery: browser.downloads.DownloadQueryType = {};
+
+    if (downloadId) {
+      searchQuery.id = downloadId;
+    }
+    if (query) {
+      if (query.state) {
+        searchQuery.state = query.state;
+      }
+      if (query.orderBy) {
+        searchQuery.orderBy = [query.orderBy];
+      }
+    }
+
+    const downloads = await browser.downloads.search(searchQuery);
+
+    // Convert to our DownloadInfo format
+    const downloadInfos = downloads.map((d) => ({
+      id: d.id,
+      url: d.url,
+      filename: d.filename,
+      state: d.state as "in_progress" | "interrupted" | "complete",
+      bytesReceived: d.bytesReceived,
+      totalBytes: d.totalBytes || 0,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      exists: d.exists,
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "downloads-retrieved",
+      correlationId,
+      downloads: downloadInfos,
+    });
+  }
+
+  private async cancelDownload(
+    correlationId: string,
+    downloadId: number
+  ): Promise<void> {
+    // Validate downloadId
+    if (!downloadId || typeof downloadId !== "number") {
+      throw new Error("Download ID is required for cancelling a download");
+    }
+
+    // First, check the download state
+    const downloads = await browser.downloads.search({ id: downloadId });
+
+    if (downloads.length === 0) {
+      throw new Error(`Download with ID ${downloadId} not found`);
+    }
+
+    const downloadInfo = downloads[0];
+
+    // Only cancel if the download is in progress
+    if (downloadInfo.state !== "in_progress") {
+      throw new Error(
+        `Cannot cancel download ${downloadId}. Download state is "${downloadInfo.state}". Only downloads in "in_progress" state can be cancelled.`
+      );
+    }
+
+    // Cancel the download
+    await browser.downloads.cancel(downloadId);
+
+    await this.client.sendResourceToServer({
+      resource: "download-cancelled",
+      correlationId,
+      downloadId,
+      success: true,
+    });
+  }
+
+  private async openDownload(
+    correlationId: string,
+    downloadId: number
+  ): Promise<void> {
+    // Validate downloadId
+    if (!downloadId || typeof downloadId !== "number") {
+      throw new Error("Download ID is required for opening a download");
+    }
+
+    // Check if the download exists and is complete
+    const downloads = await browser.downloads.search({ id: downloadId });
+
+    if (downloads.length === 0) {
+      throw new Error(`Download with ID ${downloadId} not found`);
+    }
+
+    const downloadInfo = downloads[0];
+
+    // Check if the file exists
+    if (!downloadInfo.exists) {
+      throw new Error(
+        `Cannot open download ${downloadId}. The file no longer exists.`
+      );
+    }
+
+    // Open the download
+    await browser.downloads.open(downloadId);
+
+    await this.client.sendResourceToServer({
+      resource: "download-opened",
+      correlationId,
+      downloadId,
+    });
+  }
+
+  // ============================================
+  // Cookie Management Implementation
+  // ============================================
+
+  private async getCookies(
+    correlationId: string,
+    url: string,
+    name?: string,
+    secure?: boolean,
+    httpOnly?: boolean,
+    sameSite?: "no_restriction" | "lax" | "strict"
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for getting cookies");
+    }
+
+    // Build the query object for browser.cookies.getAll
+    const query: browser.cookies.CookieQuery = {
+      url,
+    };
+
+    if (name !== undefined) {
+      query.name = name;
+    }
+    if (secure !== undefined) {
+      query.secure = secure;
+    }
+    if (httpOnly !== undefined) {
+      query.httpOnly = httpOnly;
+    }
+    if (sameSite !== undefined) {
+      query.sameSite = sameSite;
+    }
+
+    // Get cookies
+    const cookies = await browser.cookies.getAll(query);
+
+    // Convert to our CookieInfo format
+    const cookieInfos = cookies.map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain,
+      path: cookie.path,
+      secure: cookie.secure,
+      httpOnly: cookie.httpOnly,
+      sameSite: cookie.sameSite as "no_restriction" | "lax" | "strict",
+      expirationDate: cookie.expirationDate,
+      storeId: cookie.storeId,
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "cookies-retrieved",
+      correlationId,
+      url,
+      cookies: cookieInfos,
+    });
+  }
+
+  private async setCookie(
+    correlationId: string,
+    url: string,
+    name: string,
+    value: string,
+    expirationDate?: number,
+    secure?: boolean,
+    httpOnly?: boolean,
+    sameSite?: "no_restriction" | "lax" | "strict",
+    path?: string
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for setting a cookie");
+    }
+
+    // Validate name
+    if (!name || typeof name !== "string") {
+      throw new Error("Cookie name is required");
+    }
+
+    // Validate value
+    if (value === undefined || value === null) {
+      throw new Error("Cookie value is required");
+    }
+
+    // Build the cookie details
+    const cookieDetails: browser.cookies.CookieSetDetailsType = {
+      url,
+      name,
+      value,
+    };
+
+    if (expirationDate !== undefined) {
+      cookieDetails.expirationDate = expirationDate;
+    }
+    if (secure !== undefined) {
+      cookieDetails.secure = secure;
+    }
+    if (httpOnly !== undefined) {
+      cookieDetails.httpOnly = httpOnly;
+    }
+    if (sameSite !== undefined) {
+      cookieDetails.sameSite = sameSite;
+    }
+    if (path !== undefined) {
+      cookieDetails.path = path;
+    }
+
+    // Set the cookie
+    const cookie = await browser.cookies.set(cookieDetails);
+
+    await this.client.sendResourceToServer({
+      resource: "cookie-set",
+      correlationId,
+      url,
+      name: cookie?.name || name,
+      value: cookie?.value || value,
+    });
+  }
+
+  private async deleteCookie(
+    correlationId: string,
+    url: string,
+    name: string
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for deleting a cookie");
+    }
+
+    // Validate name
+    if (!name || typeof name !== "string") {
+      throw new Error("Cookie name is required for deletion");
+    }
+
+    // Delete the cookie
+    const result = await browser.cookies.remove({
+      url,
+      name,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "cookie-deleted",
+      correlationId,
+      url,
+      name,
+      success: !!result,
+    });
+  }
+
+  // ============================================
+  // Content Extraction Implementation
+  // ============================================
+
+  private async extractTables(
+    correlationId: string,
+    tabId: number,
+    selector?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const tableSelector = '${selector ? selector.replace(/'/g, "\\'") : 'table'}';
+          const tables = document.querySelectorAll(tableSelector);
+          
+          return Array.from(tables).map(table => {
+            const headers = [];
+            const rows = [];
+            
+            // Get caption if exists
+            const caption = table.querySelector('caption');
+            const captionText = caption ? caption.textContent?.trim() : undefined;
+            
+            // Get headers
+            const headerCells = table.querySelectorAll('thead th, thead td');
+            headerCells.forEach(cell => {
+              headers.push(cell.textContent?.trim() || '');
+            });
+            
+            // Get body rows
+            const bodyRows = table.querySelectorAll('tbody tr');
+            bodyRows.forEach(row => {
+              const cells = [];
+              row.querySelectorAll('th, td').forEach(cell => {
+                cells.push(cell.textContent?.trim() || '');
+              });
+              if (cells.length > 0) {
+                rows.push(cells);
+              }
+            });
+            
+            // If no tbody, try directly from table
+            if (rows.length === 0) {
+              const directRows = table.querySelectorAll('tr');
+              directRows.forEach(row => {
+                // Skip thead rows if we already have headers
+                if (headers.length > 0 && row.parentElement?.tagName === 'THEAD') {
+                  return;
+                }
+                const cells = [];
+                row.querySelectorAll('th, td').forEach(cell => {
+                  cells.push(cell.textContent?.trim() || '');
+                });
+                if (cells.length > 0) {
+                  rows.push(cells);
+                }
+              });
+            }
+            
+            return {
+              headers,
+              rows,
+              caption: captionText
+            };
+          });
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "tables-extracted",
+      correlationId,
+      tabId,
+      tables: results[0] || [],
+    });
+  }
+
+  private async extractForms(
+    correlationId: string,
+    tabId: number,
+    selector?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const formSelector = '${selector ? selector.replace(/'/g, "\\'") : 'form'}';
+          const forms = document.querySelectorAll(formSelector);
+          
+          return Array.from(forms).map(form => {
+            const formData = {
+              action: form.action || undefined,
+              method: form.method || 'get',
+              fields: []
+            };
+            
+            // Get all form elements
+            const elements = form.elements;
+            for (let i = 0; i < elements.length; i++) {
+              const element = elements[i];
+              const tagName = element.tagName.toLowerCase();
+              
+              let field: any = {
+                name: element.name || '',
+                type: element.type || tagName
+              };
+              
+              // Get label if exists
+              if (element.id) {
+                const label = form.querySelector(\`label[for="\${element.id}"]\`);
+                if (label) {
+                  field.label = label.textContent?.trim();
+                }
+              }
+              
+              // Check if required
+              field.required = element.required || false;
+              
+              if (tagName === 'input') {
+                field.value = element.value;
+              } else if (tagName === 'select') {
+                const options = [];
+                for (let j = 0; j < element.options.length; j++) {
+                  const option = element.options[j];
+                  options.push({
+                    value: option.value,
+                    label: option.text?.trim() || option.value
+                  });
+                }
+                field.options = options;
+                field.value = element.value;
+              } else if (tagName === 'textarea') {
+                field.value = element.value;
+              }
+              
+              // Skip submit/reset buttons and hidden fields without name
+              if (field.name || (tagName !== 'input' || (element.type !== 'submit' && element.type !== 'reset' && element.type !== 'hidden'))) {
+                formData.fields.push(field);
+              }
+            }
+            
+            return formData;
+          });
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "forms-extracted",
+      correlationId,
+      tabId,
+      forms: results[0] || [],
+    });
+  }
+
+  private async extractLinks(
+    correlationId: string,
+    tabId: number,
+    selector?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const pageUrl = new URL(tab.url || 'http://example.com');
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const linkSelector = '${selector ? selector.replace(/'/g, "\\'") + ' a' : 'a'}';
+          const links = document.querySelectorAll(linkSelector);
+          
+          return Array.from(links).map(link => {
+            const href = link.href;
+            // Skip empty or javascript: links
+            if (!href || href.startsWith('javascript:') || href.startsWith('#')) {
+              return null;
+            }
+            
+            return {
+              href: href,
+              text: link.textContent?.trim() || '',
+              title: link.title || undefined
+            };
+          }).filter(link => link !== null);
+        })();
+      `,
+    });
+
+    // Add isExternal flag
+    const links = (results[0] || []).map((link: any) => ({
+      ...link,
+      isExternal: link ? new URL(link.href, pageUrl.origin).hostname !== pageUrl.hostname : false
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "links-extracted",
+      correlationId,
+      tabId,
+      links,
+    });
+  }
+
+  private async extractImages(
+    correlationId: string,
+    tabId: number,
+    selector?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const imageSelector = '${selector ? selector.replace(/'/g, "\\'") + ' img' : 'img'}';
+          const images = document.querySelectorAll(imageSelector);
+          
+          return Array.from(images).map(img => {
+            return {
+              src: img.src || '',
+              alt: img.alt || undefined,
+              width: img.naturalWidth || img.width || undefined,
+              height: img.naturalHeight || img.height || undefined,
+              title: img.title || undefined
+            };
+          }).filter(img => img.src);
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "images-extracted",
+      correlationId,
+      tabId,
+      images: results[0] || [],
+    });
+  }
+
+  private async extractStructuredData(
+    correlationId: string,
+    tabId: number
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const structuredData = [];
+          
+          // Extract JSON-LD
+          const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
+          jsonLdScripts.forEach(script => {
+            try {
+              const data = JSON.parse(script.textContent);
+              structuredData.push({
+                type: 'json-ld',
+                data: data
+              });
+            } catch (e) {
+              // Invalid JSON, skip
+            }
+          });
+          
+          // Extract Microdata
+          const microdataElements = document.querySelectorAll('[itemscope]');
+          microdataElements.forEach(element => {
+            const itemType = element.getAttribute('itemtype');
+            const itemProp = element.getAttribute('itemprop');
+            
+            // Only extract top-level items (those with itemtype)
+            if (itemType && !element.closest('[itemscope]')) {
+              const microdata: any = {};
+              
+              // Get all properties
+              const props = element.querySelectorAll('[itemprop]');
+              props.forEach(prop => {
+                const propName = prop.getAttribute('itemprop');
+                let propValue: any;
+                
+                if (prop.hasAttribute('itemscope')) {
+                  // Nested item
+                  propValue = {};
+                  const nestedProps = prop.querySelectorAll('[itemprop]');
+                  nestedProps.forEach(nested => {
+                    const nestedName = nested.getAttribute('itemprop');
+                    if (nestedName) {
+                      propValue[nestedName] = nested.getAttribute('content') || nested.textContent?.trim();
+                    }
+                  });
+                } else if (prop.tagName.toLowerCase() === 'meta') {
+                  propValue = prop.getAttribute('content');
+                } else if (prop.tagName.toLowerCase() === 'a') {
+                  propValue = prop.href;
+                } else if (prop.tagName.toLowerCase() === 'img') {
+                  propValue = prop.src;
+                } else {
+                  propValue = prop.getAttribute('content') || prop.textContent?.trim();
+                }
+                
+                if (propName) {
+                  microdata[propName] = propValue;
+                }
+              });
+              
+              structuredData.push({
+                type: 'microdata',
+                data: {
+                  '@type': itemType.replace('https://schema.org/', ''),
+                  ...microdata
+                }
+              });
+            }
+          });
+          
+          return structuredData;
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "structured-data-extracted",
+      correlationId,
+      tabId,
+      data: results[0] || [],
     });
   }
 }
