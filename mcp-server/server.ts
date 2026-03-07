@@ -1275,6 +1275,89 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 9: Storage & Data Tools (2 tools) ============
+
+mcpServer.tool(
+  "get-storage-data",
+  "Get data from the browser extension storage. Use 'keys' to retrieve specific keys, or omit to get all stored data.",
+  {
+    keys: z.array(z.string()).optional().describe("Array of storage keys to retrieve (omit for all data)"),
+    storageArea: z.enum(["local", "sync", "session"]).optional().describe("Storage area to use (default: local)"),
+  },
+  async ({ keys, storageArea }) => {
+    try {
+      const result = await browserApi.getStorageData(keys, storageArea);
+      
+      if (Object.keys(result.data).length === 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `No data found in ${result.storageArea} storage${keys ? ` for keys: ${keys.join(", ")}` : ""}`,
+            },
+          ],
+        };
+      }
+      
+      // Format the data as readable text
+      const dataTexts = Object.entries(result.data).map(([key, value]) => {
+        const valueStr = typeof value === "object" ? JSON.stringify(value) : String(value);
+        return `${key}: ${valueStr}`;
+      });
+      
+      return {
+        content: [
+          { type: "text", text: `Storage data (${result.storageArea}):` },
+          ...dataTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "set-storage-data",
+  "Set data in the browser extension storage. Data must be a non-empty object.",
+  {
+    data: z.record(z.string(), z.any()).describe("Data object to store (key-value pairs)"),
+    storageArea: z.enum(["local", "sync", "session"]).optional().describe("Storage area to use (default: local)"),
+  },
+  async ({ data, storageArea }) => {
+    try {
+      const result = await browserApi.setStorageData(data, storageArea);
+      
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Saved ${result.keys.length} key(s) to ${result.storageArea} storage:\n${result.keys.join(", ")}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);

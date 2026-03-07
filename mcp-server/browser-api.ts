@@ -655,6 +655,34 @@ export class BrowserAPI {
     return { name: message.name, success: message.success };
   }
 
+  // ============ Phase 9: Storage & Data ============
+
+  async getStorageData(
+    keys?: string[],
+    storageArea?: "local" | "sync" | "session"
+  ): Promise<{ data: Record<string, unknown>; storageArea: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-storage-data",
+      keys,
+      storageArea,
+    });
+    const message = await this.waitForResponse(correlationId, "storage-data-retrieved");
+    return { data: message.data, storageArea: message.storageArea };
+  }
+
+  async setStorageData(
+    data: Record<string, unknown>,
+    storageArea?: "local" | "sync" | "session"
+  ): Promise<{ keys: string[]; storageArea: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "set-storage-data",
+      data,
+      storageArea,
+    });
+    const message = await this.waitForResponse(correlationId, "storage-data-set");
+    return { keys: message.keys, storageArea: message.storageArea };
+  }
+
   private createSignature(payload: string): string {
     if (!this.sharedSecret) {
       throw new Error("Shared secret not initialized");

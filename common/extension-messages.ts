@@ -323,6 +323,20 @@ export interface ScheduledTaskCancelledExtensionMessage extends ExtensionMessage
   success: boolean;
 }
 
+// ============ Phase 9: Storage & Data Extension Messages ============
+
+export interface StorageDataRetrievedExtensionMessage extends ExtensionMessageBase {
+  resource: "storage-data-retrieved";
+  data: Record<string, unknown>;
+  storageArea: string;
+}
+
+export interface StorageDataSetExtensionMessage extends ExtensionMessageBase {
+  resource: "storage-data-set";
+  keys: string[];
+  storageArea: string;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -372,7 +386,10 @@ export type ExtensionMessage =
   // Scheduled Tasks
   | ScheduledTaskCreatedExtensionMessage
   | ScheduledTasksListExtensionMessage
-  | ScheduledTaskCancelledExtensionMessage;
+  | ScheduledTaskCancelledExtensionMessage
+  // Storage & Data
+  | StorageDataRetrievedExtensionMessage
+  | StorageDataSetExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

@@ -246,6 +246,17 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "cancel-scheduled-task",
     name: "Cancel Scheduled Task",
     description: "Cancel a scheduled task by name"
+  },
+  // Storage & Data Tools
+  {
+    id: "get-storage-data",
+    name: "Get Storage Data",
+    description: "Get data from the browser extension storage"
+  },
+  {
+    id: "set-storage-data",
+    name: "Set Storage Data",
+    description: "Set data in the browser extension storage"
   }
 ];
 
@@ -304,6 +315,9 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "create-scheduled-task": "create-scheduled-task",
   "list-scheduled-tasks": "list-scheduled-tasks",
   "cancel-scheduled-task": "cancel-scheduled-task",
+  // Storage & Data Commands
+  "get-storage-data": "get-storage-data",
+  "set-storage-data": "set-storage-data",
 };
 
 // Storage schema for tool settings

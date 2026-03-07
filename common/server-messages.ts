@@ -312,6 +312,20 @@ export interface CancelScheduledTaskServerMessage extends ServerMessageBase {
   name: string;
 }
 
+// ============ Phase 9: Storage & Data Command Types ============
+
+export interface GetStorageDataServerMessage extends ServerMessageBase {
+  cmd: "get-storage-data";
+  keys?: string[];
+  storageArea?: "local" | "sync" | "session";
+}
+
+export interface SetStorageDataServerMessage extends ServerMessageBase {
+  cmd: "set-storage-data";
+  data: Record<string, unknown>;
+  storageArea?: "local" | "sync" | "session";
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -363,6 +377,9 @@ export type ServerMessage =
   // Scheduled Tasks
   | CreateScheduledTaskServerMessage
   | ListScheduledTasksServerMessage
-  | CancelScheduledTaskServerMessage;
+  | CancelScheduledTaskServerMessage
+  // Storage & Data
+  | GetStorageDataServerMessage
+  | SetStorageDataServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

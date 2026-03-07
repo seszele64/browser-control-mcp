@@ -270,6 +270,21 @@ export class MessageHandler {
       case "cancel-scheduled-task":
         await this.cancelScheduledTask(req.correlationId, req.name);
         break;
+      // Storage & Data Commands
+      case "get-storage-data":
+        await this.getStorageData(
+          req.correlationId,
+          req.keys,
+          req.storageArea
+        );
+        break;
+      case "set-storage-data":
+        await this.setStorageData(
+          req.correlationId,
+          req.data,
+          req.storageArea
+        );
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -2504,6 +2519,67 @@ export class MessageHandler {
       correlationId,
       name,
       success: true,
+    });
+  }
+
+  // ============================================
+  // Storage & Data Implementation
+  // ============================================
+
+  private async getStorageData(
+    correlationId: string,
+    keys?: string[],
+    storageArea?: "local" | "sync" | "session"
+  ): Promise<void> {
+    // Default to "local" storage area
+    const effectiveStorageArea = storageArea || "local";
+    
+    // Get the storage API for the specified area
+    const storage = browser.storage[effectiveStorageArea];
+    
+    // If keys provided, get specific keys; otherwise get all data
+    let data: Record<string, unknown>;
+    if (keys && keys.length > 0) {
+      const result = await storage.get(keys);
+      data = result;
+    } else {
+      // Get all data from storage
+      const result = await storage.get(null);
+      data = result;
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "storage-data-retrieved",
+      correlationId,
+      data,
+      storageArea: effectiveStorageArea,
+    });
+  }
+
+  private async setStorageData(
+    correlationId: string,
+    data: Record<string, unknown>,
+    storageArea?: "local" | "sync" | "session"
+  ): Promise<void> {
+    // Validate data is a non-empty object
+    if (!data || typeof data !== "object" || Object.keys(data).length === 0) {
+      throw new Error("Data must be a non-empty object");
+    }
+
+    // Default to "local" storage area
+    const effectiveStorageArea = storageArea || "local";
+    
+    // Get the storage API for the specified area
+    const storage = browser.storage[effectiveStorageArea];
+    
+    // Save the data to storage
+    await storage.set(data);
+
+    await this.client.sendResourceToServer({
+      resource: "storage-data-set",
+      correlationId,
+      keys: Object.keys(data),
+      storageArea: effectiveStorageArea,
     });
   }
 }

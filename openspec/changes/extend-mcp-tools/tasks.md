@@ -86,10 +86,10 @@
 
 ## 9. Priority 8: Storage & Data (2 tools)
 
-- [ ] 9.1 Implement get-storage-data command in extension
-- [ ] 9.2 Implement set-storage-data command in extension
-- [ ] 9.3 Add Zod schemas for storage tools in mcp-server/server.ts
-- [ ] 9.4 Add command dispatch for storage commands in mcp-server/browser-api.ts
+- [x] 9.1 Implement get-storage-data command in extension
+- [x] 9.2 Implement set-storage-data command in extension
+- [x] 9.3 Add Zod schemas for storage tools in mcp-server/server.ts
+- [x] 9.4 Add command dispatch for storage commands in mcp-server/browser-api.ts
 
 ## 10. Priority 9: Bookmarks (5 tools)
 
