@@ -11,6 +11,7 @@ import type {
   NetworkLog,
   BookmarkNode,
   DownloadInfo,
+  CookieInfo,
 } from "@browser-control-mcp/common";
 import { isPortInUse } from "./util";
 import * as crypto from "crypto";
@@ -795,6 +796,62 @@ export class BrowserAPI {
     });
     const message = await this.waitForResponse(correlationId, "download-opened");
     return { downloadId: message.downloadId };
+  }
+
+  // ============ Phase 12: Cookies ============
+
+  async getCookies(
+    url: string,
+    name?: string,
+    secure?: boolean,
+    httpOnly?: boolean,
+    sameSite?: "no_restriction" | "lax" | "strict"
+  ): Promise<{ url: string; cookies: CookieInfo[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-cookies",
+      url,
+      name,
+      secure,
+      httpOnly,
+      sameSite,
+    });
+    const message = await this.waitForResponse(correlationId, "cookies-retrieved");
+    return { url: message.url, cookies: message.cookies };
+  }
+
+  async setCookie(
+    url: string,
+    name: string,
+    value: string,
+    expirationDate?: number,
+    secure?: boolean,
+    httpOnly?: boolean,
+    sameSite?: "no_restriction" | "lax" | "strict",
+    path?: string
+  ): Promise<{ url: string; name: string; value: string }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "set-cookie",
+      url,
+      name,
+      value,
+      expirationDate,
+      secure,
+      httpOnly,
+      sameSite,
+      path,
+    });
+    const message = await this.waitForResponse(correlationId, "cookie-set");
+    return { url: message.url, name: message.name, value: message.value };
+  }
+
+  async deleteCookie(url: string, name: string): Promise<{ url: string; name: string; success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "delete-cookie",
+      url,
+      name,
+    });
+    const message = await this.waitForResponse(correlationId, "cookie-deleted");
+    return { url: message.url, name: message.name, success: message.success };
   }
 
   private createSignature(payload: string): string {

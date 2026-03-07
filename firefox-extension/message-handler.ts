@@ -349,6 +349,37 @@ export class MessageHandler {
           req.downloadId
         );
         break;
+      // Cookie Commands
+      case "get-cookies":
+        await this.getCookies(
+          req.correlationId,
+          req.url,
+          req.name,
+          req.secure,
+          req.httpOnly,
+          req.sameSite
+        );
+        break;
+      case "set-cookie":
+        await this.setCookie(
+          req.correlationId,
+          req.url,
+          req.name,
+          req.value,
+          req.expirationDate,
+          req.secure,
+          req.httpOnly,
+          req.sameSite,
+          req.path
+        );
+        break;
+      case "delete-cookie":
+        await this.deleteCookie(
+          req.correlationId,
+          req.url,
+          req.name
+        );
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -3000,6 +3031,156 @@ export class MessageHandler {
       resource: "download-opened",
       correlationId,
       downloadId,
+    });
+  }
+
+  // ============================================
+  // Cookie Management Implementation
+  // ============================================
+
+  private async getCookies(
+    correlationId: string,
+    url: string,
+    name?: string,
+    secure?: boolean,
+    httpOnly?: boolean,
+    sameSite?: "no_restriction" | "lax" | "strict"
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for getting cookies");
+    }
+
+    // Build the query object for browser.cookies.getAll
+    const query: browser.cookies.CookieQuery = {
+      url,
+    };
+
+    if (name !== undefined) {
+      query.name = name;
+    }
+    if (secure !== undefined) {
+      query.secure = secure;
+    }
+    if (httpOnly !== undefined) {
+      query.httpOnly = httpOnly;
+    }
+    if (sameSite !== undefined) {
+      query.sameSite = sameSite;
+    }
+
+    // Get cookies
+    const cookies = await browser.cookies.getAll(query);
+
+    // Convert to our CookieInfo format
+    const cookieInfos = cookies.map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain,
+      path: cookie.path,
+      secure: cookie.secure,
+      httpOnly: cookie.httpOnly,
+      sameSite: cookie.sameSite as "no_restriction" | "lax" | "strict",
+      expirationDate: cookie.expirationDate,
+      storeId: cookie.storeId,
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "cookies-retrieved",
+      correlationId,
+      url,
+      cookies: cookieInfos,
+    });
+  }
+
+  private async setCookie(
+    correlationId: string,
+    url: string,
+    name: string,
+    value: string,
+    expirationDate?: number,
+    secure?: boolean,
+    httpOnly?: boolean,
+    sameSite?: "no_restriction" | "lax" | "strict",
+    path?: string
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for setting a cookie");
+    }
+
+    // Validate name
+    if (!name || typeof name !== "string") {
+      throw new Error("Cookie name is required");
+    }
+
+    // Validate value
+    if (value === undefined || value === null) {
+      throw new Error("Cookie value is required");
+    }
+
+    // Build the cookie details
+    const cookieDetails: browser.cookies.CookieSetDetailsType = {
+      url,
+      name,
+      value,
+    };
+
+    if (expirationDate !== undefined) {
+      cookieDetails.expirationDate = expirationDate;
+    }
+    if (secure !== undefined) {
+      cookieDetails.secure = secure;
+    }
+    if (httpOnly !== undefined) {
+      cookieDetails.httpOnly = httpOnly;
+    }
+    if (sameSite !== undefined) {
+      cookieDetails.sameSite = sameSite;
+    }
+    if (path !== undefined) {
+      cookieDetails.path = path;
+    }
+
+    // Set the cookie
+    const cookie = await browser.cookies.set(cookieDetails);
+
+    await this.client.sendResourceToServer({
+      resource: "cookie-set",
+      correlationId,
+      url,
+      name: cookie?.name || name,
+      value: cookie?.value || value,
+    });
+  }
+
+  private async deleteCookie(
+    correlationId: string,
+    url: string,
+    name: string
+  ): Promise<void> {
+    // Validate URL
+    if (!url || typeof url !== "string") {
+      throw new Error("URL is required for deleting a cookie");
+    }
+
+    // Validate name
+    if (!name || typeof name !== "string") {
+      throw new Error("Cookie name is required for deletion");
+    }
+
+    // Delete the cookie
+    const result = await browser.cookies.remove({
+      url,
+      name,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "cookie-deleted",
+      correlationId,
+      url,
+      name,
+      success: !!result,
     });
   }
 }

@@ -1729,6 +1729,129 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 12: Cookies Tools (3 tools) ============
+
+mcpServer.tool(
+  "get-cookies",
+  "Get cookies for a URL with optional filters. Returns all cookies for the URL if no filters specified.",
+  {
+    url: z.string().describe("URL to get cookies for"),
+    name: z.string().optional().describe("Filter by cookie name"),
+    secure: z.boolean().optional().describe("Filter by secure flag"),
+    httpOnly: z.boolean().optional().describe("Filter by httpOnly flag"),
+    sameSite: z.enum(["no_restriction", "lax", "strict"]).optional().describe("Filter by sameSite attribute"),
+  },
+  async ({ url, name, secure, httpOnly, sameSite }) => {
+    try {
+      const result = await browserApi.getCookies(url, name, secure, httpOnly, sameSite);
+      
+      if (result.cookies.length === 0) {
+        return {
+          content: [
+            { type: "text", text: `No cookies found for ${url}` },
+          ],
+        };
+      }
+
+      const cookieTexts = result.cookies.map((cookie) => {
+        const expires = cookie.expirationDate 
+          ? ` expires: ${new Date(cookie.expirationDate * 1000).toISOString()}`
+          : "";
+        return `${cookie.name}=${cookie.value} | domain: ${cookie.domain} | path: ${cookie.path} | secure: ${cookie.secure} | httpOnly: ${cookie.httpOnly} | sameSite: ${cookie.sameSite}${expires}`;
+      });
+
+      return {
+        content: [
+          { type: "text", text: `Cookies for ${url} (${result.cookies.length}):` },
+          ...cookieTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "set-cookie",
+  "Set a cookie with URL, name, and value. Optionally set expiration date, secure, httpOnly, sameSite, and path attributes.",
+  {
+    url: z.string().describe("URL the cookie belongs to"),
+    name: z.string().describe("Name of the cookie"),
+    value: z.string().describe("Value of the cookie"),
+    expirationDate: z.number().optional().describe("Expiration date as Unix timestamp (seconds)"),
+    secure: z.boolean().optional().describe("Cookie only sent over HTTPS"),
+    httpOnly: z.boolean().optional().describe("Cookie inaccessible to JavaScript"),
+    sameSite: z.enum(["no_restriction", "lax", "strict"]).optional().describe("SameSite attribute"),
+    path: z.string().optional().describe("Cookie path"),
+  },
+  async ({ url, name, value, expirationDate, secure, httpOnly, sameSite, path }) => {
+    try {
+      const result = await browserApi.setCookie(url, name, value, expirationDate, secure, httpOnly, sameSite, path);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Set cookie "${result.name}" for ${result.url}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "delete-cookie",
+  "Delete a cookie by URL and name.",
+  {
+    url: z.string().describe("URL the cookie belongs to"),
+    name: z.string().describe("Name of the cookie to delete"),
+  },
+  async ({ url, name }) => {
+    try {
+      const result = await browserApi.deleteCookie(url, name);
+      return {
+        content: [
+          {
+            type: "text",
+            text: result.success
+              ? `Deleted cookie "${result.name}" from ${result.url}`
+              : `Cookie "${result.name}" not found for ${result.url}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);

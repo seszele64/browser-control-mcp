@@ -304,6 +304,22 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "open-download",
     name: "Open Download",
     description: "Open a downloaded file with the default application"
+  },
+  // Cookie Management Tools
+  {
+    id: "get-cookies",
+    name: "Get Cookies",
+    description: "Get cookies for a URL with optional filters (name, secure, httpOnly, sameSite)"
+  },
+  {
+    id: "set-cookie",
+    name: "Set Cookie",
+    description: "Set a cookie with URL, name, value, and optional attributes (expires, secure, httpOnly, sameSite, path)"
+  },
+  {
+    id: "delete-cookie",
+    name: "Delete Cookie",
+    description: "Delete a cookie by URL and name"
   }
 ];
 
@@ -376,6 +392,10 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "get-downloads": "get-downloads",
   "cancel-download": "cancel-download",
   "open-download": "open-download",
+  // Cookie Commands
+  "get-cookies": "get-cookies",
+  "set-cookie": "set-cookie",
+  "delete-cookie": "delete-cookie",
 };
 
 // Storage schema for tool settings

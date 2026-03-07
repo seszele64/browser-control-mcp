@@ -411,6 +411,40 @@ export interface DownloadOpenedExtensionMessage extends ExtensionMessageBase {
   downloadId: number;
 }
 
+// ============ Phase 12: Cookies Extension Messages ============
+
+export interface CookieInfo {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  secure: boolean;
+  httpOnly: boolean;
+  sameSite: "no_restriction" | "lax" | "strict";
+  expirationDate?: number;
+  storeId: string;
+}
+
+export interface CookiesRetrievedExtensionMessage extends ExtensionMessageBase {
+  resource: "cookies-retrieved";
+  url: string;
+  cookies: CookieInfo[];
+}
+
+export interface CookieSetExtensionMessage extends ExtensionMessageBase {
+  resource: "cookie-set";
+  url: string;
+  name: string;
+  value: string;
+}
+
+export interface CookieDeletedExtensionMessage extends ExtensionMessageBase {
+  resource: "cookie-deleted";
+  url: string;
+  name: string;
+  success: boolean;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -474,7 +508,11 @@ export type ExtensionMessage =
   | DownloadStartedExtensionMessage
   | DownloadsRetrievedExtensionMessage
   | DownloadCancelledExtensionMessage
-  | DownloadOpenedExtensionMessage;
+  | DownloadOpenedExtensionMessage
+  // Cookies
+  | CookiesRetrievedExtensionMessage
+  | CookieSetExtensionMessage
+  | CookieDeletedExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

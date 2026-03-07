@@ -386,6 +386,35 @@ export interface OpenDownloadServerMessage extends ServerMessageBase {
   downloadId: number;
 }
 
+// ============ Phase 12: Cookies Command Types ============
+
+export interface GetCookiesServerMessage extends ServerMessageBase {
+  cmd: "get-cookies";
+  url: string;
+  name?: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  sameSite?: "no_restriction" | "lax" | "strict";
+}
+
+export interface SetCookieServerMessage extends ServerMessageBase {
+  cmd: "set-cookie";
+  url: string;
+  name: string;
+  value: string;
+  expirationDate?: number;
+  secure?: boolean;
+  httpOnly?: boolean;
+  sameSite?: "no_restriction" | "lax" | "strict";
+  path?: string;
+}
+
+export interface DeleteCookieServerMessage extends ServerMessageBase {
+  cmd: "delete-cookie";
+  url: string;
+  name: string;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -451,6 +480,10 @@ export type ServerMessage =
   | StartDownloadServerMessage
   | GetDownloadsServerMessage
   | CancelDownloadServerMessage
-  | OpenDownloadServerMessage;
+  | OpenDownloadServerMessage
+  // Cookies
+  | GetCookiesServerMessage
+  | SetCookieServerMessage
+  | DeleteCookieServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

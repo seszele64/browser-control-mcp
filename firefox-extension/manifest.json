@@ -16,7 +16,8 @@
         "webRequestBlocking",
         "alarms",
         "bookmarks",
-        "downloads"
+        "downloads",
+        "cookies"
     ],
     "optional_permissions": [
         "*://*/*",

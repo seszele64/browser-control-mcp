@@ -112,11 +112,11 @@
 
 ## 12. Priority 11: Cookies (3 tools)
 
-- [ ] 12.1 Implement get-cookies command in extension
-- [ ] 12.2 Implement set-cookie command in extension
-- [ ] 12.3 Implement delete-cookie command in extension
-- [ ] 12.4 Add Zod schemas for all 3 cookie tools in mcp-server/server.ts
-- [ ] 12.5 Add command dispatch for cookie commands in mcp-server/browser-api.ts
+- [x] 12.1 Implement get-cookies command in extension
+- [x] 12.2 Implement set-cookie command in extension
+- [x] 12.3 Implement delete-cookie command in extension
+- [x] 12.4 Add Zod schemas for all 3 cookie tools in mcp-server/server.ts
+- [x] 12.5 Add command dispatch for cookie commands in mcp-server/browser-api.ts
 
 ## 13. Priority 12: Advanced Content Extraction (5 tools)
 
