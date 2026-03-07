@@ -78,11 +78,11 @@
 
 ## 8. Priority 7: Scheduled Tasks (3 tools)
 
-- [ ] 8.1 Implement create-scheduled-task command in extension
-- [ ] 8.2 Implement list-scheduled-tasks command in extension
-- [ ] 8.3 Implement cancel-scheduled-task command in extension
-- [ ] 8.4 Add Zod schemas for all 3 scheduled task tools in mcp-server/server.ts
-- [ ] 8.5 Add command dispatch for scheduled task commands in mcp-server/browser-api.ts
+- [x] 8.1 Implement create-scheduled-task command in extension
+- [x] 8.2 Implement list-scheduled-tasks command in extension
+- [x] 8.3 Implement cancel-scheduled-task command in extension
+- [x] 8.4 Add Zod schemas for all 3 scheduled task tools in mcp-server/server.ts
+- [x] 8.5 Add command dispatch for scheduled task commands in mcp-server/browser-api.ts
 
 ## 9. Priority 8: Storage & Data (2 tools)
 

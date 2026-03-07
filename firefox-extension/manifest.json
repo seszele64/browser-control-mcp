@@ -13,7 +13,8 @@
         "windows",
         "ml",
         "webRequest",
-        "webRequestBlocking"
+        "webRequestBlocking",
+        "alarms"
     ],
     "optional_permissions": [
         "*://*/*",

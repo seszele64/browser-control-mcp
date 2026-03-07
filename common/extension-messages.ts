@@ -297,6 +297,32 @@ export interface NetworkLogsClearedExtensionMessage extends ExtensionMessageBase
   clearedCount: number;
 }
 
+// ============ Phase 8: Scheduled Tasks Extension Messages ============
+
+export interface ScheduledTaskInfo {
+  name: string;
+  scheduledTime: number;
+  periodInMinutes?: number;
+}
+
+export interface ScheduledTaskCreatedExtensionMessage extends ExtensionMessageBase {
+  resource: "scheduled-task-created";
+  name: string;
+  scheduledTime: number;
+  periodInMinutes?: number;
+}
+
+export interface ScheduledTasksListExtensionMessage extends ExtensionMessageBase {
+  resource: "scheduled-tasks-list";
+  tasks: ScheduledTaskInfo[];
+}
+
+export interface ScheduledTaskCancelledExtensionMessage extends ExtensionMessageBase {
+  resource: "scheduled-task-cancelled";
+  name: string;
+  success: boolean;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -342,7 +368,11 @@ export type ExtensionMessage =
   | NetworkMonitoringStartedExtensionMessage
   | NetworkMonitoringStoppedExtensionMessage
   | NetworkLogsExtensionMessage
-  | NetworkLogsClearedExtensionMessage;
+  | NetworkLogsClearedExtensionMessage
+  // Scheduled Tasks
+  | ScheduledTaskCreatedExtensionMessage
+  | ScheduledTasksListExtensionMessage
+  | ScheduledTaskCancelledExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

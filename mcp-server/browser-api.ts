@@ -615,6 +615,46 @@ export class BrowserAPI {
     return { monitoringId: message.monitoringId, clearedCount: message.clearedCount };
   }
 
+  // ============ Phase 8: Scheduled Tasks ============
+
+  async createScheduledTask(
+    name: string,
+    delayInMinutes?: number,
+    periodInMinutes?: number,
+    when?: number
+  ): Promise<{ name: string; scheduledTime: number; periodInMinutes?: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "create-scheduled-task",
+      name,
+      delayInMinutes,
+      periodInMinutes,
+      when,
+    });
+    const message = await this.waitForResponse(correlationId, "scheduled-task-created");
+    return { 
+      name: message.name, 
+      scheduledTime: message.scheduledTime, 
+      periodInMinutes: message.periodInMinutes 
+    };
+  }
+
+  async listScheduledTasks(): Promise<{ name: string; scheduledTime: number; periodInMinutes?: number }[]> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "list-scheduled-tasks",
+    });
+    const message = await this.waitForResponse(correlationId, "scheduled-tasks-list");
+    return message.tasks;
+  }
+
+  async cancelScheduledTask(name: string): Promise<{ name: string; success: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "cancel-scheduled-task",
+      name,
+    });
+    const message = await this.waitForResponse(correlationId, "scheduled-task-cancelled");
+    return { name: message.name, success: message.success };
+  }
+
   private createSignature(payload: string): string {
     if (!this.sharedSecret) {
       throw new Error("Shared secret not initialized");

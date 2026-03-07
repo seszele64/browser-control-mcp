@@ -230,6 +230,22 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "clear-network-logs",
     name: "Clear Network Logs",
     description: "Clear captured network logs for a monitoring session"
+  },
+  // Scheduled Tasks Tools
+  {
+    id: "create-scheduled-task",
+    name: "Create Scheduled Task",
+    description: "Create a scheduled task that runs at a specified time using Firefox's alarms API"
+  },
+  {
+    id: "list-scheduled-tasks",
+    name: "List Scheduled Tasks",
+    description: "List all scheduled tasks"
+  },
+  {
+    id: "cancel-scheduled-task",
+    name: "Cancel Scheduled Task",
+    description: "Cancel a scheduled task by name"
   }
 ];
 
@@ -284,6 +300,10 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "stop-network-monitoring": "stop-network-monitoring",
   "get-network-logs": "get-network-logs",
   "clear-network-logs": "clear-network-logs",
+  // Scheduled Tasks Commands
+  "create-scheduled-task": "create-scheduled-task",
+  "list-scheduled-tasks": "list-scheduled-tasks",
+  "cancel-scheduled-task": "cancel-scheduled-task",
 };
 
 // Storage schema for tool settings

@@ -22,6 +22,11 @@ export class MessageHandler {
 
   constructor(client: WebsocketClient) {
     this.client = client;
+    
+    // Set up alarm listener to handle fired alarms
+    browser.alarms.onAlarm.addListener((alarm) => {
+      this.handleAlarmFired(alarm.name);
+    });
   }
 
   public async handleDecodedMessage(req: ServerMessageRequest): Promise<void> {
@@ -248,6 +253,22 @@ export class MessageHandler {
         break;
       case "clear-network-logs":
         await this.clearNetworkLogs(req.correlationId, req.monitoringId);
+        break;
+      // Scheduled Tasks Commands
+      case "create-scheduled-task":
+        await this.createScheduledTask(
+          req.correlationId,
+          req.name,
+          req.delayInMinutes,
+          req.periodInMinutes,
+          req.when
+        );
+        break;
+      case "list-scheduled-tasks":
+        await this.listScheduledTasks(req.correlationId);
+        break;
+      case "cancel-scheduled-task":
+        await this.cancelScheduledTask(req.correlationId, req.name);
         break;
       default:
         const _exhaustiveCheck: never = req;
@@ -2371,6 +2392,118 @@ export class MessageHandler {
       correlationId,
       monitoringId,
       clearedCount,
+    });
+  }
+
+  // ============================================
+  // Scheduled Tasks Implementation
+  // ============================================
+
+  /**
+   * Handle when an alarm fires
+   */
+  private async handleAlarmFired(alarmName: string): Promise<void> {
+    console.log(`Alarm fired: ${alarmName}`);
+    // This is where you'd execute the scheduled action
+    // For now, just log that the alarm fired
+    // In a more complete implementation, you'd look up the task metadata
+    // and perform the associated action
+  }
+
+  private async createScheduledTask(
+    correlationId: string,
+    name: string,
+    delayInMinutes?: number,
+    periodInMinutes?: number,
+    when?: number
+  ): Promise<void> {
+    // Validate parameters - at least one of delayInMinutes or when is required
+    if (delayInMinutes === undefined && when === undefined) {
+      throw new Error("At least one of 'delayInMinutes' or 'when' is required");
+    }
+
+    // Check if task with this name already exists
+    const existingAlarm = await browser.alarms.get(name);
+    if (existingAlarm) {
+      throw new Error(`Task '${name}' already exists. Use a different name or cancel the existing task first.`);
+    }
+
+    // Validate timing parameters
+    if (delayInMinutes !== undefined && delayInMinutes < 0.5) {
+      throw new Error("delayInMinutes must be at least 0.5 (minimum alarm interval)");
+    }
+    if (periodInMinutes !== undefined && periodInMinutes < 1) {
+      throw new Error("periodInMinutes must be at least 1");
+    }
+
+    // Create the alarm
+    const alarmInfo: browser.alarms.AlarmCreateInfo = {};
+    
+    if (delayInMinutes !== undefined) {
+      alarmInfo.delayInMinutes = delayInMinutes;
+    }
+    if (periodInMinutes !== undefined) {
+      alarmInfo.periodInMinutes = periodInMinutes;
+    }
+    if (when !== undefined) {
+      alarmInfo.when = when;
+    }
+
+    await browser.alarms.create(name, alarmInfo);
+
+    // Calculate the scheduled time for the response
+    let scheduledTime: number;
+    if (when !== undefined) {
+      scheduledTime = when;
+    } else if (delayInMinutes !== undefined) {
+      scheduledTime = Date.now() + delayInMinutes * 60 * 1000;
+    } else {
+      scheduledTime = Date.now();
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "scheduled-task-created",
+      correlationId,
+      name,
+      scheduledTime,
+      periodInMinutes,
+    });
+  }
+
+  private async listScheduledTasks(correlationId: string): Promise<void> {
+    const alarms = await browser.alarms.getAll();
+    
+    const tasks = alarms.map(alarm => ({
+      name: alarm.name,
+      scheduledTime: alarm.scheduledTime || Date.now(),
+      periodInMinutes: alarm.periodInMinutes,
+    }));
+
+    await this.client.sendResourceToServer({
+      resource: "scheduled-tasks-list",
+      correlationId,
+      tasks,
+    });
+  }
+
+  private async cancelScheduledTask(
+    correlationId: string,
+    name: string
+  ): Promise<void> {
+    // Check if task exists
+    const existingAlarm = await browser.alarms.get(name);
+    if (!existingAlarm) {
+      throw new Error(`Task '${name}' not found`);
+    }
+
+    // Clear the alarm
+    await browser.alarms.clear(name);
+
+    await this.client.sendResourceToServer({
+      resource: "scheduled-task-cancelled",
+      correlationId,
+      name,
+      success: true,
     });
   }
 }

@@ -1145,6 +1145,136 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 8: Scheduled Tasks Tools (3 tools) ============
+
+mcpServer.tool(
+  "create-scheduled-task",
+  "Create a scheduled task that runs at a specified time using Firefox's alarms API. At least one of 'delayInMinutes' or 'when' is required.",
+  {
+    name: z.string().describe("Unique name for the scheduled task"),
+    delayInMinutes: z.number().min(0.5).optional().describe("Delay in minutes before the task runs (minimum: 0.5)"),
+    periodInMinutes: z.number().min(1).optional().describe("If set, the task will repeat every N minutes"),
+    when: z.number().optional().describe("Unix timestamp (milliseconds) when the task should run"),
+  },
+  async ({ name, delayInMinutes, periodInMinutes, when }) => {
+    try {
+      // Validate that at least one timing parameter is provided
+      if (delayInMinutes === undefined && when === undefined) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "Error: At least one of 'delayInMinutes' or 'when' is required",
+              isError: true,
+            },
+          ],
+        };
+      }
+      
+      const result = await browserApi.createScheduledTask(name, delayInMinutes, periodInMinutes, when);
+      const scheduledTimeStr = new Date(result.scheduledTime).toLocaleString();
+      const periodInfo = result.periodInMinutes ? ` (repeats every ${result.periodInMinutes} minutes)` : '';
+      
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Created scheduled task "${name}"${periodInfo}\nScheduled to run at: ${scheduledTimeStr}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "list-scheduled-tasks",
+  "List all scheduled tasks",
+  {},
+  async () => {
+    try {
+      const tasks = await browserApi.listScheduledTasks();
+      
+      if (tasks.length === 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "No scheduled tasks found",
+            },
+          ],
+        };
+      }
+      
+      const taskTexts = tasks.map((task, idx) => {
+        const scheduledTimeStr = new Date(task.scheduledTime).toLocaleString();
+        const periodInfo = task.periodInMinutes ? ` (repeats every ${task.periodInMinutes} min)` : '';
+        return `${idx + 1}. ${task.name} - ${scheduledTimeStr}${periodInfo}`;
+      });
+      
+      return {
+        content: [
+          { type: "text", text: `Scheduled Tasks (${tasks.length}):` },
+          ...taskTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "cancel-scheduled-task",
+  "Cancel a scheduled task by name",
+  {
+    name: z.string().describe("Name of the scheduled task to cancel"),
+  },
+  async ({ name }) => {
+    try {
+      const result = await browserApi.cancelScheduledTask(name);
+      return {
+        content: [
+          {
+            type: "text",
+            text: result.success
+              ? `Cancelled scheduled task "${name}"`
+              : `Failed to cancel scheduled task "${name}"`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);

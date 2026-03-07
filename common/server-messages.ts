@@ -293,6 +293,25 @@ export interface ClearNetworkLogsServerMessage extends ServerMessageBase {
   monitoringId: string;
 }
 
+// ============ Phase 8: Scheduled Tasks Command Types ============
+
+export interface CreateScheduledTaskServerMessage extends ServerMessageBase {
+  cmd: "create-scheduled-task";
+  name: string;
+  delayInMinutes?: number;
+  periodInMinutes?: number;
+  when?: number;
+}
+
+export interface ListScheduledTasksServerMessage extends ServerMessageBase {
+  cmd: "list-scheduled-tasks";
+}
+
+export interface CancelScheduledTaskServerMessage extends ServerMessageBase {
+  cmd: "cancel-scheduled-task";
+  name: string;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -340,6 +359,10 @@ export type ServerMessage =
   | StartNetworkMonitoringServerMessage
   | StopNetworkMonitoringServerMessage
   | GetNetworkLogsServerMessage
-  | ClearNetworkLogsServerMessage;
+  | ClearNetworkLogsServerMessage
+  // Scheduled Tasks
+  | CreateScheduledTaskServerMessage
+  | ListScheduledTasksServerMessage
+  | CancelScheduledTaskServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };
