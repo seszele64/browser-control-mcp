@@ -209,6 +209,27 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "ml-translate-text",
     name: "ML Translate Text",
     description: "Uses Firefox ML API to translate text using local AI"
+  },
+  // Network Monitoring Tools
+  {
+    id: "start-network-monitoring",
+    name: "Start Network Monitoring",
+    description: "Start monitoring HTTP requests/responses in a browser tab using webRequest API"
+  },
+  {
+    id: "stop-network-monitoring",
+    name: "Stop Network Monitoring",
+    description: "Stop network monitoring session and return total request count"
+  },
+  {
+    id: "get-network-logs",
+    name: "Get Network Logs",
+    description: "Retrieve captured network request/response logs with pagination"
+  },
+  {
+    id: "clear-network-logs",
+    name: "Clear Network Logs",
+    description: "Clear captured network logs for a monitoring session"
   }
 ];
 
@@ -258,6 +279,11 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "answer-question": "ml-answer-question",
   "extract-entities": "ml-extract-entities",
   "translate-text": "ml-translate-text",
+  // Network Monitoring Commands
+  "start-network-monitoring": "start-network-monitoring",
+  "stop-network-monitoring": "stop-network-monitoring",
+  "get-network-logs": "get-network-logs",
+  "clear-network-logs": "clear-network-logs",
 };
 
 // Storage schema for tool settings

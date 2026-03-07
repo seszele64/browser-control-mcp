@@ -258,6 +258,45 @@ export interface TextTranslatedExtensionMessage extends ExtensionMessageBase {
   targetLanguage: string;
 }
 
+// ============ Phase 7: Network Monitoring Extension Messages ============
+
+export interface NetworkLog {
+  requestId: string;
+  url: string;
+  method: string;
+  statusCode?: number;
+  requestHeaders?: Record<string, string>;
+  responseHeaders?: Record<string, string>;
+  timestamp: number;
+  resourceType?: string;
+}
+
+export interface NetworkMonitoringStartedExtensionMessage extends ExtensionMessageBase {
+  resource: "network-monitoring-started";
+  monitoringId: string;
+  tabId: number;
+}
+
+export interface NetworkMonitoringStoppedExtensionMessage extends ExtensionMessageBase {
+  resource: "network-monitoring-stopped";
+  monitoringId: string;
+  totalRequests: number;
+}
+
+export interface NetworkLogsExtensionMessage extends ExtensionMessageBase {
+  resource: "network-logs";
+  monitoringId: string;
+  logs: NetworkLog[];
+  total: number;
+  hasMore: boolean;
+}
+
+export interface NetworkLogsClearedExtensionMessage extends ExtensionMessageBase {
+  resource: "network-logs-cleared";
+  monitoringId: string;
+  clearedCount: number;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -298,7 +337,12 @@ export type ExtensionMessage =
   | TextClassifiedExtensionMessage
   | QuestionAnsweredExtensionMessage
   | EntitiesExtractedExtensionMessage
-  | TextTranslatedExtensionMessage;
+  | TextTranslatedExtensionMessage
+  // Network Monitoring
+  | NetworkMonitoringStartedExtensionMessage
+  | NetworkMonitoringStoppedExtensionMessage
+  | NetworkLogsExtensionMessage
+  | NetworkLogsClearedExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

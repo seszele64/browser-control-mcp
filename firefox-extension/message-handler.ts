@@ -1,9 +1,24 @@
 import type { ServerMessageRequest } from "@browser-control-mcp/common";
 import { WebsocketClient } from "./client";
 import { isCommandAllowed, isDomainInDenyList, COMMAND_TO_TOOL_ID, addAuditLogEntry } from "./extension-config";
+import type { NetworkLog } from "@browser-control-mcp/common/extension-messages";
+
+const MAX_NETWORK_LOGS = 1000;
 
 export class MessageHandler {
   private client: WebsocketClient;
+  
+  // Network monitoring sessions
+  private activeMonitoringSessions: Map<string, {
+    tabId: number;
+    logs: NetworkLog[];
+    listener: (details: browser.webRequest._OnBeforeRequestDetails) => void;
+    responseListener: (details: browser.webRequest._OnResponseStartedDetails) => void;
+    filters: { urlPatterns?: string[]; resourceTypes?: string[] };
+  }> = new Map();
+  
+  // Tab close listener for cleanup
+  private tabCloseListener: ((tabId: number) => void) | null = null;
 
   constructor(client: WebsocketClient) {
     this.client = client;
@@ -220,6 +235,19 @@ export class MessageHandler {
         break;
       case "translate-text":
         await this.translateText(req.correlationId, req.text, req.targetLanguage, req.sourceLanguage);
+        break;
+      // Network Monitoring Commands
+      case "start-network-monitoring":
+        await this.startNetworkMonitoring(req.correlationId, req.tabId, req.filters);
+        break;
+      case "stop-network-monitoring":
+        await this.stopNetworkMonitoring(req.correlationId, req.monitoringId);
+        break;
+      case "get-network-logs":
+        await this.getNetworkLogs(req.correlationId, req.monitoringId, req.limit, req.offset);
+        break;
+      case "clear-network-logs":
+        await this.clearNetworkLogs(req.correlationId, req.monitoringId);
         break;
       default:
         const _exhaustiveCheck: never = req;
@@ -2072,6 +2100,277 @@ export class MessageHandler {
       translatedText,
       sourceLanguage: detectedSourceLanguage,
       targetLanguage,
+    });
+  }
+
+  // ============================================
+  // Network Monitoring Implementation
+  // ============================================
+
+  /**
+   * Check if a URL matches the monitoring filters
+   */
+  private matchesFilters(url: string, filters: { urlPatterns?: string[]; resourceTypes?: string[] }): boolean {
+    // If no URL patterns specified, match all URLs
+    if (!filters.urlPatterns || filters.urlPatterns.length === 0) {
+      return true;
+    }
+    
+    // Check URL patterns
+    for (const pattern of filters.urlPatterns) {
+      // Escape regex special characters except * and ?
+      const escaped = pattern
+        .replace(/[.+^${}()|[\]\\]/g, '\\$&') // Escape regex special chars
+        .replace(/\*/g, '.*')                  // Convert * to match any chars
+        .replace(/\?/g, '.');                  // Convert ? to match single char
+      const regex = new RegExp(escaped);
+      if (regex.test(url)) {
+        return true;
+      }
+    }
+    
+    return false;
+  }
+
+  private async startNetworkMonitoring(
+    correlationId: string,
+    tabId: number,
+    filters?: { urlPatterns?: string[]; resourceTypes?: string[] }
+  ): Promise<void> {
+    // Check if tab exists
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+
+    // Check if tab is already being monitored
+    for (const [existingId, session] of this.activeMonitoringSessions.entries()) {
+      if (session.tabId === tabId) {
+        throw new Error(`Tab ${tabId} is already being monitored with ID: ${existingId}`);
+      }
+    }
+
+    // Generate unique monitoring ID
+    const monitoringId = crypto.randomUUID();
+    
+    // Create filters object if not provided
+    const effectiveFilters = filters || { urlPatterns: [], resourceTypes: [] };
+    
+    // Create the listener function for onBeforeRequest
+    const listener = (details: browser.webRequest._OnBeforeRequestDetails) => {
+      // Only capture requests for the specific tab
+      if (details.tabId !== tabId) {
+        return;
+      }
+      
+      // Check URL filters
+      if (!this.matchesFilters(details.url, effectiveFilters)) {
+        return;
+      }
+      
+      // Check resource type filters
+      if (effectiveFilters.resourceTypes && effectiveFilters.resourceTypes.length > 0) {
+        const requestResourceType = details.type || "other";
+        if (!effectiveFilters.resourceTypes.includes(requestResourceType)) {
+          return;
+        }
+      }
+      
+      // Get the session for this monitoring ID
+      const session = this.activeMonitoringSessions.get(monitoringId);
+      if (!session) {
+        return;
+      }
+      
+      // Create log entry
+      const logEntry: NetworkLog = {
+        requestId: String(details.requestId),
+        url: details.url,
+        method: details.method || "GET",
+        timestamp: Date.now(),
+        resourceType: details.type,
+      };
+      
+      // Add to logs (newest first)
+      session.logs.unshift(logEntry);
+      
+      // Limit log size
+      if (session.logs.length > MAX_NETWORK_LOGS) {
+        session.logs = session.logs.slice(0, MAX_NETWORK_LOGS);
+      }
+    };
+    
+    // Create listener for onResponseStarted to get status code and headers
+    const responseListener = (details: browser.webRequest._OnResponseStartedDetails) => {
+      // Only capture responses for the specific tab
+      if (details.tabId !== tabId) {
+        return;
+      }
+      
+      // Find the log entry for this request
+      const session = this.activeMonitoringSessions.get(monitoringId);
+      if (!session) {
+        return;
+      }
+      
+      // Find and update the log entry
+      const logEntry = session.logs.find(log => log.requestId === String(details.requestId));
+      if (logEntry) {
+        logEntry.statusCode = details.statusCode;
+        // Convert headers to simple object
+        if (details.responseHeaders) {
+          const headers: Record<string, string> = {};
+          for (const header of details.responseHeaders) {
+            if (header.name && header.values) {
+              headers[header.name] = header.values.join(', ');
+            }
+          }
+          logEntry.responseHeaders = headers;
+        }
+      }
+    };
+    
+    // Register the webRequest listeners
+    browser.webRequest.onBeforeRequest.addListener(
+      listener,
+      {
+        urls: ["<all_urls>"],
+        tabId: tabId,
+      }
+    );
+    
+    browser.webRequest.onResponseStarted.addListener(
+      responseListener,
+      {
+        urls: ["<all_urls>"],
+        tabId: tabId,
+      }
+    );
+    
+    // Store the session
+    this.activeMonitoringSessions.set(monitoringId, {
+      tabId,
+      logs: [],
+      listener,
+      responseListener,
+      filters: effectiveFilters,
+    });
+    
+    // Set up tab close listener if not already set up
+    if (!this.tabCloseListener) {
+      this.tabCloseListener = (closedTabId: number) => {
+        // Clean up any monitoring sessions for this tab
+        for (const [monitoringId, session] of this.activeMonitoringSessions.entries()) {
+          if (session.tabId === closedTabId) {
+            // Remove listeners
+            browser.webRequest.onBeforeRequest.removeListener(session.listener);
+            browser.webRequest.onResponseStarted.removeListener(session.responseListener);
+            // Delete session
+            this.activeMonitoringSessions.delete(monitoringId);
+          }
+        }
+        
+        // Remove listener if no more sessions
+        if (this.activeMonitoringSessions.size === 0 && this.tabCloseListener) {
+          browser.tabs.onRemoved.removeListener(this.tabCloseListener);
+          this.tabCloseListener = null;
+        }
+      };
+      browser.tabs.onRemoved.addListener(this.tabCloseListener);
+    }
+    
+    await this.client.sendResourceToServer({
+      resource: "network-monitoring-started",
+      correlationId,
+      monitoringId,
+      tabId,
+    });
+  }
+
+  private async stopNetworkMonitoring(
+    correlationId: string,
+    monitoringId: string
+  ): Promise<void> {
+    const session = this.activeMonitoringSessions.get(monitoringId);
+    
+    if (!session) {
+      throw new Error(`Monitoring session ${monitoringId} not found`);
+    }
+    
+    // Remove the webRequest listeners
+    browser.webRequest.onBeforeRequest.removeListener(session.listener);
+    browser.webRequest.onResponseStarted.removeListener(session.responseListener);
+    
+    // Get total request count
+    const totalRequests = session.logs.length;
+    
+    // Delete the session
+    this.activeMonitoringSessions.delete(monitoringId);
+    
+    // Check if we should remove the tab close listener (no more sessions)
+    if (this.activeMonitoringSessions.size === 0 && this.tabCloseListener) {
+      browser.tabs.onRemoved.removeListener(this.tabCloseListener);
+      this.tabCloseListener = null;
+    }
+    
+    await this.client.sendResourceToServer({
+      resource: "network-monitoring-stopped",
+      correlationId,
+      monitoringId,
+      totalRequests,
+    });
+  }
+
+  private async getNetworkLogs(
+    correlationId: string,
+    monitoringId: string,
+    limit?: number,
+    offset?: number
+  ): Promise<void> {
+    const session = this.activeMonitoringSessions.get(monitoringId);
+    
+    if (!session) {
+      throw new Error(`Monitoring session ${monitoringId} not found`);
+    }
+    
+    // Apply pagination (default limit 100, max 500)
+    const effectiveLimit = Math.min(Math.max(1, limit || 100), 500);
+    const effectiveOffset = offset || 0;
+    
+    const total = session.logs.length;
+    const paginatedLogs = session.logs.slice(effectiveOffset, effectiveOffset + effectiveLimit);
+    const hasMore = effectiveOffset + effectiveLimit < total;
+    
+    await this.client.sendResourceToServer({
+      resource: "network-logs",
+      correlationId,
+      monitoringId,
+      logs: paginatedLogs,
+      total,
+      hasMore,
+    });
+  }
+
+  private async clearNetworkLogs(
+    correlationId: string,
+    monitoringId: string
+  ): Promise<void> {
+    const session = this.activeMonitoringSessions.get(monitoringId);
+    
+    if (!session) {
+      throw new Error(`Monitoring session ${monitoringId} not found`);
+    }
+    
+    const clearedCount = session.logs.length;
+    session.logs = [];
+    
+    await this.client.sendResourceToServer({
+      resource: "network-logs-cleared",
+      correlationId,
+      monitoringId,
+      clearedCount,
     });
   }
 }

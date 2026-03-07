@@ -68,13 +68,13 @@
 
 ## 7. Priority 6: Network Monitoring (4 tools)
 
-- [ ] 7.1 Implement session-based monitoring infrastructure in extension
-- [ ] 7.2 Implement start-network-monitoring command in extension
-- [ ] 7.3 Implement stop-network-monitoring command in extension
-- [ ] 7.4 Implement get-network-logs command in extension
-- [ ] 7.5 Implement clear-network-logs command in extension
-- [ ] 7.6 Add Zod schemas for all 4 network monitoring tools in mcp-server/server.ts
-- [ ] 7.7 Add command dispatch for network monitoring commands in mcp-server/browser-api.ts
+- [x] 7.1 Implement session-based monitoring infrastructure in extension
+- [x] 7.2 Implement start-network-monitoring command in extension
+- [x] 7.3 Implement stop-network-monitoring command in extension
+- [x] 7.4 Implement get-network-logs command in extension
+- [x] 7.5 Implement clear-network-logs command in extension
+- [x] 7.6 Add Zod schemas for all 4 network monitoring tools in mcp-server/server.ts
+- [x] 7.7 Add command dispatch for network monitoring commands in mcp-server/browser-api.ts
 
 ## 8. Priority 7: Scheduled Tasks (3 tools)
 

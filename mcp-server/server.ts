@@ -991,6 +991,160 @@ mcpServer.tool(
   }
 );
 
+// ============ Phase 7: Network Monitoring Tools (4 tools) ============
+
+mcpServer.tool(
+  "start-network-monitoring",
+  "Start monitoring HTTP requests and responses in a browser tab using Firefox's webRequest API. This captures network traffic for analysis.",
+  {
+    tabId: z.number().describe("The ID of the tab to monitor"),
+    filters: z.object({
+      urlPatterns: z.array(z.string()).optional().describe("URL patterns to match (e.g., '*://example.com/*', supports wildcards)"),
+      resourceTypes: z.array(z.enum(["main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object", "xmlhttprequest", "ping", "csp_report", "media", "websocket", "other"])).optional().describe("Resource types to capture"),
+    }).optional().describe("Filters for network requests"),
+  },
+  async ({ tabId, filters }) => {
+    try {
+      const result = await browserApi.startNetworkMonitoring(tabId, filters);
+      const filterInfo = filters?.urlPatterns?.length 
+        ? `\nFilters: ${filters.urlPatterns.join(', ')}` 
+        : '\nCapturing all URLs';
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Started network monitoring on tab ${tabId}\nMonitoring ID: ${result.monitoringId}${filterInfo}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "stop-network-monitoring",
+  "Stop a network monitoring session and get the total request count.",
+  {
+    monitoringId: z.string().describe("The monitoring session ID returned from start-network-monitoring"),
+  },
+  async ({ monitoringId }) => {
+    try {
+      const result = await browserApi.stopNetworkMonitoring(monitoringId);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Stopped network monitoring\nMonitoring ID: ${result.monitoringId}\nTotal requests captured: ${result.totalRequests}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "get-network-logs",
+  "Retrieve captured network request/response logs with pagination.",
+  {
+    monitoringId: z.string().describe("The monitoring session ID returned from start-network-monitoring"),
+    limit: z.number().min(1).max(500).optional().describe("Maximum number of logs to return (default: 100, max: 500)"),
+    offset: z.number().min(0).optional().describe("Starting offset for pagination (default: 0)"),
+  },
+  async ({ monitoringId, limit, offset }) => {
+    try {
+      const result = await browserApi.getNetworkLogs(monitoringId, limit, offset);
+      
+      if (result.logs.length === 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `No network logs found for monitoring ${monitoringId}`,
+            },
+          ],
+        };
+      }
+      
+      // Format logs as text
+      const logTexts = result.logs.map((log, idx) => {
+        const statusText = log.statusCode ? ` [${log.statusCode}]` : '';
+        const typeText = log.resourceType ? ` (${log.resourceType})` : '';
+        return `${offset! + idx + 1}. ${log.method} ${log.url}${statusText}${typeText}`;
+      });
+      
+      const paginationInfo = `Showing ${result.logs.length} of ${result.total} logs${result.hasMore ? ` (use offset=${(offset || 0) + (limit || 100)} for more)` : ''}`;
+      
+      return {
+        content: [
+          { type: "text", text: paginationInfo },
+          ...logTexts.map(text => ({ type: "text" as const, text })),
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
+mcpServer.tool(
+  "clear-network-logs",
+  "Clear captured network logs for a monitoring session without stopping monitoring.",
+  {
+    monitoringId: z.string().describe("The monitoring session ID returned from start-network-monitoring"),
+  },
+  async ({ monitoringId }) => {
+    try {
+      const result = await browserApi.clearNetworkLogs(monitoringId);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Cleared ${result.clearedCount} network logs for monitoring ${monitoringId}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+            isError: true,
+          },
+        ],
+      };
+    }
+  }
+);
+
 const browserApi = new BrowserAPI();
 browserApi.init().catch((err) => {
   console.error("Browser API init error", err);

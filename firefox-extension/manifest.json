@@ -11,7 +11,9 @@
         "scripting",
         "commands",
         "windows",
-        "ml"
+        "ml",
+        "webRequest",
+        "webRequestBlocking"
     ],
     "optional_permissions": [
         "*://*/*",

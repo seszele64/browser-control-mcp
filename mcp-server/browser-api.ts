@@ -8,6 +8,7 @@ import type {
   ServerMessageRequest,
   ExtensionError,
   BrowserWindow,
+  NetworkLog,
 } from "@browser-control-mcp/common";
 import { isPortInUse } from "./util";
 import * as crypto from "crypto";
@@ -559,6 +560,59 @@ export class BrowserAPI {
       sourceLanguage: message.sourceLanguage, 
       targetLanguage: message.targetLanguage 
     };
+  }
+
+  // ============ Phase 7: Network Monitoring ============
+
+  async startNetworkMonitoring(
+    tabId: number,
+    filters?: { urlPatterns?: string[]; resourceTypes?: string[] }
+  ): Promise<{ monitoringId: string; tabId: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "start-network-monitoring",
+      tabId,
+      filters,
+    });
+    const message = await this.waitForResponse(correlationId, "network-monitoring-started");
+    return { monitoringId: message.monitoringId, tabId: message.tabId };
+  }
+
+  async stopNetworkMonitoring(monitoringId: string): Promise<{ monitoringId: string; totalRequests: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "stop-network-monitoring",
+      monitoringId,
+    });
+    const message = await this.waitForResponse(correlationId, "network-monitoring-stopped");
+    return { monitoringId: message.monitoringId, totalRequests: message.totalRequests };
+  }
+
+  async getNetworkLogs(
+    monitoringId: string,
+    limit?: number,
+    offset?: number
+  ): Promise<{ monitoringId: string; logs: NetworkLog[]; total: number; hasMore: boolean }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "get-network-logs",
+      monitoringId,
+      limit,
+      offset,
+    });
+    const message = await this.waitForResponse(correlationId, "network-logs");
+    return { 
+      monitoringId: message.monitoringId, 
+      logs: message.logs, 
+      total: message.total, 
+      hasMore: message.hasMore 
+    };
+  }
+
+  async clearNetworkLogs(monitoringId: string): Promise<{ monitoringId: string; clearedCount: number }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "clear-network-logs",
+      monitoringId,
+    });
+    const message = await this.waitForResponse(correlationId, "network-logs-cleared");
+    return { monitoringId: message.monitoringId, clearedCount: message.clearedCount };
   }
 
   private createSignature(payload: string): string {

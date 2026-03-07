@@ -265,6 +265,34 @@ export interface TranslateTextServerMessage extends ServerMessageBase {
   sourceLanguage?: string;
 }
 
+// ============ Phase 7: Network Monitoring Command Types ============
+
+export interface StartNetworkMonitoringServerMessage extends ServerMessageBase {
+  cmd: "start-network-monitoring";
+  tabId: number;
+  filters?: {
+    urlPatterns?: string[];
+    resourceTypes?: string[];
+  };
+}
+
+export interface StopNetworkMonitoringServerMessage extends ServerMessageBase {
+  cmd: "stop-network-monitoring";
+  monitoringId: string;
+}
+
+export interface GetNetworkLogsServerMessage extends ServerMessageBase {
+  cmd: "get-network-logs";
+  monitoringId: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ClearNetworkLogsServerMessage extends ServerMessageBase {
+  cmd: "clear-network-logs";
+  monitoringId: string;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -307,6 +335,11 @@ export type ServerMessage =
   | ClassifyTextServerMessage
   | AnswerQuestionServerMessage
   | ExtractEntitiesServerMessage
-  | TranslateTextServerMessage;
+  | TranslateTextServerMessage
+  // Network Monitoring
+  | StartNetworkMonitoringServerMessage
+  | StopNetworkMonitoringServerMessage
+  | GetNetworkLogsServerMessage
+  | ClearNetworkLogsServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };
