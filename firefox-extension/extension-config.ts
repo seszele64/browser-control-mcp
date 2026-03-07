@@ -49,6 +49,47 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "find-highlight-in-browser-tab",
     name: "Find and Highlight in Browser Tab",
     description: "Allows the MCP server to search for and highlight text in web pages"
+  },
+  // Scripting API Tools
+  {
+    id: "scripting-click-element",
+    name: "Click Element",
+    description: "Allows the MCP server to click elements on web pages"
+  },
+  {
+    id: "scripting-fill-input",
+    name: "Fill Input",
+    description: "Allows the MCP server to fill input fields on web pages"
+  },
+  {
+    id: "scripting-scroll-to-element",
+    name: "Scroll to Element",
+    description: "Allows the MCP server to scroll to elements on web pages"
+  },
+  {
+    id: "scripting-execute-script",
+    name: "Execute Script",
+    description: "Allows the MCP server to execute arbitrary JavaScript in web pages"
+  },
+  {
+    id: "scripting-highlight-element",
+    name: "Highlight Element",
+    description: "Allows the MCP server to visually highlight elements on web pages"
+  },
+  {
+    id: "scripting-extract-element-text",
+    name: "Extract Element Text",
+    description: "Allows the MCP server to extract text content from elements"
+  },
+  {
+    id: "scripting-extract-element-attribute",
+    name: "Extract Element Attribute",
+    description: "Allows the MCP server to extract attributes from elements"
+  },
+  {
+    id: "scripting-simulate-keypress",
+    name: "Simulate Keypress",
+    description: "Allows the MCP server to simulate keyboard input"
   }
 ];
 
@@ -62,6 +103,15 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "reorder-tabs": "reorder-browser-tabs",
   "find-highlight": "find-highlight-in-browser-tab",
   "group-tabs": "reorder-browser-tabs",
+  // Scripting API Commands
+  "click-element": "scripting-click-element",
+  "fill-input": "scripting-fill-input",
+  "scroll-to-element": "scripting-scroll-to-element",
+  "execute-script": "scripting-execute-script",
+  "highlight-element": "scripting-highlight-element",
+  "extract-element-text": "scripting-extract-element-text",
+  "extract-element-attribute": "scripting-extract-element-attribute",
+  "simulate-keypress": "scripting-simulate-keypress",
 };
 
 // Storage schema for tool settings

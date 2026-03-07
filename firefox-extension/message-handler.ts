@@ -54,6 +54,76 @@ export class MessageHandler {
           req.groupTitle
         );
         break;
+      // Scripting API Commands
+      case "click-element":
+        await this.clickElement(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.waitForNavigation
+        );
+        break;
+      case "fill-input":
+        await this.fillInput(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.value,
+          req.clearFirst
+        );
+        break;
+      case "scroll-to-element":
+        await this.scrollToElement(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.scrollPosition,
+          req.smoothScroll
+        );
+        break;
+      case "execute-script":
+        await this.executeScript(
+          req.correlationId,
+          req.tabId,
+          req.script,
+          req.args
+        );
+        break;
+      case "highlight-element":
+        await this.highlightElement(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.color,
+          req.duration
+        );
+        break;
+      case "extract-element-text":
+        await this.extractElementText(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.multiple
+        );
+        break;
+      case "extract-element-attribute":
+        await this.extractElementAttribute(
+          req.correlationId,
+          req.tabId,
+          req.selector,
+          req.attribute,
+          req.multiple
+        );
+        break;
+      case "simulate-keypress":
+        await this.simulateKeypress(
+          req.correlationId,
+          req.tabId,
+          req.key,
+          req.modifiers,
+          req.focusElement
+        );
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -323,6 +393,459 @@ export class MessageHandler {
       resource: "new-tab-group",
       correlationId,
       groupId: tabGroup.id,
+    });
+  }
+
+  // ============================================
+  // Scripting API Implementation
+  // ============================================
+
+  private async clickElement(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    waitForNavigation?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    // Get URL before click for navigation tracking
+    const urlBefore = tab.url;
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const element = document.querySelector('${selector.replace(/'/g, "\\'")}');
+          if (!element) {
+            throw new Error('Element not found: ${selector}');
+          }
+          
+          // Get element description
+          const tagName = element.tagName.toLowerCase();
+          const id = element.id || '';
+          const className = element.className || '';
+          const textSnippet = (element.textContent || '').substring(0, 100).trim();
+          
+          element.click();
+          
+          return { 
+            success: true,
+            elementDescription: {
+              tagName,
+              id,
+              className,
+              textSnippet
+            }
+          };
+        })();
+      `,
+    });
+
+    let navigationOccurred = false;
+    if (waitForNavigation) {
+      await new Promise<void>((resolve) => {
+        const listener = (changedTabId: number, changeInfo: browser.tabs.TabChangeInfo) => {
+          if (changedTabId === tabId && changeInfo.status === "complete") {
+            browser.tabs.onUpdated.removeListener(listener);
+            resolve();
+          }
+        };
+        browser.tabs.onUpdated.addListener(listener);
+        // Timeout after 30 seconds
+        setTimeout(() => {
+          browser.tabs.onUpdated.removeListener(listener);
+          resolve();
+        }, 30000);
+      });
+
+      // Check if URL changed after navigation
+      const tabAfter = await browser.tabs.get(tabId);
+      navigationOccurred = urlBefore !== tabAfter.url;
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "click-element-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+      navigationOccurred,
+      elementDescription: results[0]?.elementDescription,
+    });
+  }
+
+  private async fillInput(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    value: string,
+    clearFirst?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const escapedValue = value.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n");
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const element = document.querySelector('${selector.replace(/'/g, "\\'")}');
+          if (!element) {
+            throw new Error('Element not found: ${selector}');
+          }
+          
+          // Check if element is input, textarea, select, or contentEditable
+          const isInput = element instanceof HTMLInputElement;
+          const isTextArea = element instanceof HTMLTextAreaElement;
+          const isSelect = element instanceof HTMLSelectElement;
+          const isContentEditable = element.isContentEditable;
+          
+          if (!isInput && !isTextArea && !isSelect && !isContentEditable) {
+            throw new Error('Element is not an input, textarea, select, or contentEditable element');
+          }
+          
+          ${clearFirst ? "if (isContentEditable) { element.textContent = ''; } else { element.value = ''; }" : ""}
+          
+          if (isContentEditable) {
+            element.textContent = '${escapedValue}';
+          } else {
+            element.value = '${escapedValue}';
+          }
+          
+          // Trigger input and change events
+          element.dispatchEvent(new InputEvent('input', { bubbles: true }));
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+          
+          return { success: true };
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "fill-input-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+    });
+  }
+
+  private async scrollToElement(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    scrollPosition: "start" | "center" | "end" | "nearest" = "start",
+    smoothScroll?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const element = document.querySelector('${selector.replace(/'/g, "\\'")}');
+          if (!element) {
+            throw new Error('Element not found: ${selector}');
+          }
+          element.scrollIntoView({
+            block: '${scrollPosition}',
+            behavior: ${smoothScroll ? "'smooth'" : "'auto'"}
+          });
+          return { success: true };
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "scroll-to-element-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+    });
+  }
+
+  private async executeScript(
+    correlationId: string,
+    tabId: number,
+    script: string,
+    args?: unknown[]
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    // Always use browser.tabs.executeScript with serialized args to run in page context
+    let results: unknown[];
+    try {
+      if (args && args.length > 0) {
+        // Serialize args to run in page context via executeScript
+        const serializedArgs = JSON.stringify(args);
+        const wrappedScript = `
+          (function(args) {
+            ${script}
+          })(${serializedArgs})
+        `;
+        results = await browser.tabs.executeScript(tabId, {
+          code: wrappedScript,
+        });
+      } else {
+        // Execute directly without args
+        results = await browser.tabs.executeScript(tabId, {
+          code: script,
+        });
+      }
+    } catch (error) {
+      throw new Error(`Script execution failed: ${error}`);
+    }
+
+    await this.client.sendResourceToServer({
+      resource: "execute-script-result",
+      correlationId,
+      result: results[0],
+    });
+  }
+
+  private async highlightElement(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    color: string = "#ffff00",
+    duration: number = 2000
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const element = document.querySelector('${selector.replace(/'/g, "\\'")}');
+          if (!element) {
+            throw new Error('Element not found: ${selector}');
+          }
+          
+          // Get element's position
+          const rect = element.getBoundingClientRect();
+          const scrollX = window.scrollX;
+          const scrollY = window.scrollY;
+          
+          // Create highlight overlay
+          const overlay = document.createElement('div');
+          overlay.id = 'mcp-highlight-overlay-' + Date.now();
+          
+          // Only add animation when duration > 0 (temporary highlight)
+          // When duration is 0, keep highlight permanent
+          const isPermanent = ${duration} <= 0;
+          const animationStyle = !isPermanent ? \`animation: mcp-highlight-fade ${duration}ms ease-out forwards;\` : '';
+          
+          overlay.style.cssText = \`
+            position: absolute;
+            left: \${rect.left + scrollX}px;
+            top: \${rect.top + scrollY}px;
+            width: \${rect.width}px;
+            height: \${rect.height}px;
+            background-color: ${color};
+            opacity: 0.5;
+            border: 2px solid ${color};
+            border-radius: 2px;
+            pointer-events: none;
+            z-index: 999999;
+            \${animationStyle}
+          \`;
+          
+          // Add animation keyframes only if not permanent
+          if (!isPermanent && !document.getElementById('mcp-highlight-styles')) {
+            const style = document.createElement('style');
+            style.id = 'mcp-highlight-styles';
+            style.textContent = \`
+              @keyframes mcp-highlight-fade {
+                0% { opacity: 0.7; }
+                100% { opacity: 0; }
+              }
+            \`;
+            document.head.appendChild(style);
+          }
+          
+          document.body.appendChild(overlay);
+          
+          // Only add cleanup timeout when duration > 0
+          ${duration > 0 ? `
+          setTimeout(() => {
+            overlay.remove();
+          }, ${duration});
+          ` : ''}
+          
+          return { success: true };
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "highlight-element-result",
+      correlationId,
+      success: results[0]?.success ?? false,
+    });
+  }
+
+  private async extractElementText(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    multiple?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const elements = document.querySelectorAll('${selector.replace(/'/g, "\\'")}');
+          if (elements.length === 0) {
+            throw new Error('No elements found: ${selector}');
+          }
+          
+          ${multiple 
+            ? `return Array.from(elements).map(el => el.textContent?.trim() || '');`
+            : `return elements[0].textContent?.trim() || '';`
+          }
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "extract-element-text-result",
+      correlationId,
+      text: results[0],
+    });
+  }
+
+  private async extractElementAttribute(
+    correlationId: string,
+    tabId: number,
+    selector: string,
+    attribute: string,
+    multiple?: boolean
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          const elements = document.querySelectorAll('${selector.replace(/'/g, "\\'")}');
+          if (elements.length === 0) {
+            throw new Error('No elements found: ${selector}');
+          }
+          
+          const attr = '${attribute}';
+          ${multiple 
+            ? `return Array.from(elements).map(el => el.getAttribute(attr));`
+            : `return elements[0].getAttribute(attr);`
+          }
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "extract-element-attribute-result",
+      correlationId,
+      attribute: results[0],
+    });
+  }
+
+  private async simulateKeypress(
+    correlationId: string,
+    tabId: number,
+    key: string,
+    modifiers?: ("ctrl" | "alt" | "shift" | "meta")[],
+    focusElement?: string
+  ): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    if (tab.url && (await isDomainInDenyList(tab.url))) {
+      throw new Error(`Domain in tab URL is in the deny list`);
+    }
+
+    await this.checkForUrlPermission(tab.url);
+
+    // Validate key to prevent code injection
+    // Allow single characters (a-z, A-Z, 0-9, special chars) or known key names
+    const knownKeys = [
+      "Backspace", "Tab", "Enter", "Shift", "Control", "Alt", "CapsLock", "Escape",
+      "Space", "PageUp", "PageDown", "End", "Home", "ArrowLeft", "ArrowUp",
+      "ArrowRight", "ArrowDown", "Insert", "Delete", "F1", "F2", "F3", "F4",
+      "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Meta", "Pause",
+      "ScrollLock", "NumLock"
+    ];
+    
+    // Check if key is a known key name or a single character
+    const isKnownKey = knownKeys.includes(key);
+    const isSingleChar = /^.$/u.test(key);
+    
+    if (!isKnownKey && !isSingleChar) {
+      throw new Error(`Invalid key parameter: '${key}'. Key must be a single character or a known key name.`);
+    }
+
+    // Use validated key value in the script - safe since we validated
+    const validatedKey = key;
+    const results = await browser.tabs.executeScript(tabId, {
+      code: `
+        (function() {
+          ${focusElement ? `
+          const targetElement = document.querySelector('${focusElement.replace(/'/g, "\\'")}');
+          if (targetElement) {
+            targetElement.focus();
+          }
+          ` : ""}
+          
+          const eventInit = {
+            key: '${validatedKey}',
+            code: '${validatedKey}',
+            bubbles: true,
+            cancelable: true,
+            ${modifiers?.includes("ctrl") ? "ctrlKey: true," : ""}
+            ${modifiers?.includes("alt") ? "altKey: true," : ""}
+            ${modifiers?.includes("shift") ? "shiftKey: true," : ""}
+            ${modifiers?.includes("meta") ? "metaKey: true," : ""}
+          };
+          
+          const keydownEvent = new KeyboardEvent('keydown', eventInit);
+          const keyupEvent = new KeyboardEvent('keyup', eventInit);
+          const keypressEvent = new KeyboardEvent('keypress', eventInit);
+          
+          const target = ${focusElement ? "targetElement" : "document.activeElement || document.body"};
+          target.dispatchEvent(keydownEvent);
+          target.dispatchEvent(keypressEvent);
+          target.dispatchEvent(keyupEvent);
+          
+          return { success: true };
+        })();
+      `,
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "simulate-keypress-result",
+      correlationId,
+      success: results[0]?.success ?? false,
     });
   }
 }

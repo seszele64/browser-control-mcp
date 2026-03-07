@@ -46,6 +46,69 @@ export interface GroupTabsServerMessage extends ServerMessageBase {
   groupTitle: string;
 }
 
+// Scripting API Command Types
+
+export interface ClickElementServerMessage extends ServerMessageBase {
+  cmd: "click-element";
+  tabId: number;
+  selector: string;
+  waitForNavigation?: boolean;
+}
+
+export interface FillInputServerMessage extends ServerMessageBase {
+  cmd: "fill-input";
+  tabId: number;
+  selector: string;
+  value: string;
+  clearFirst?: boolean;
+}
+
+export interface ScrollToElementServerMessage extends ServerMessageBase {
+  cmd: "scroll-to-element";
+  tabId: number;
+  selector: string;
+  scrollPosition?: "start" | "center" | "end" | "nearest";
+  smoothScroll?: boolean;
+}
+
+export interface ExecuteScriptServerMessage extends ServerMessageBase {
+  cmd: "execute-script";
+  tabId: number;
+  script: string;
+  args?: unknown[];
+}
+
+export interface HighlightElementServerMessage extends ServerMessageBase {
+  cmd: "highlight-element";
+  tabId: number;
+  selector: string;
+  color?: string;
+  duration?: number;
+}
+
+export interface ExtractElementTextServerMessage extends ServerMessageBase {
+  cmd: "extract-element-text";
+  tabId: number;
+  selector: string;
+  multiple?: boolean;
+}
+
+export interface ExtractElementAttributeServerMessage extends ServerMessageBase {
+  cmd: "extract-element-attribute";
+  tabId: number;
+  selector: string;
+  attribute: string;
+  multiple?: boolean;
+}
+
+export interface SimulateKeypressServerMessage extends ServerMessageBase {
+  cmd: "simulate-keypress";
+  tabId: number;
+  key: string;
+  modifiers?: ("ctrl" | "alt" | "shift" | "meta")[];
+  focusElement?: string;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -54,6 +117,14 @@ export type ServerMessage =
   | GetTabContentServerMessage
   | ReorderTabsServerMessage
   | FindHighlightServerMessage
-  | GroupTabsServerMessage;
+  | GroupTabsServerMessage
+  | ClickElementServerMessage
+  | FillInputServerMessage
+  | ScrollToElementServerMessage
+  | ExecuteScriptServerMessage
+  | HighlightElementServerMessage
+  | ExtractElementTextServerMessage
+  | ExtractElementAttributeServerMessage
+  | SimulateKeypressServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

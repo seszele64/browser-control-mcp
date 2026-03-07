@@ -2,22 +2,22 @@
 
 ## 1. Foundation & Shared Infrastructure
 
-- [ ] 1.1 Update Firefox extension manifest with new permissions (scripting, commands, webRequest, alarms, storage, bookmarks, downloads, cookies, ml)
-- [ ] 1.2 Add new command types to common/server-messages.ts
-- [ ] 1.3 Add new message handlers to common/extension-messages.ts
-- [ ] 1.4 Create shared utility functions for permission checking in extension
-- [ ] 1.5 Create error handling middleware for new command types
+- [x] 1.1 Update Firefox extension manifest with new permissions (scripting, commands, webRequest, alarms, storage, bookmarks, downloads, cookies, ml)
+- [x] 1.2 Add new command types to common/server-messages.ts
+- [N/A] 1.3 Add new message handlers to common/extension-messages.ts
+- [x] 1.4 Create shared utility functions for permission checking in extension
+- [x] 1.5 Create error handling middleware for new command types
 
 ## 2. Priority 1: Scripting API (8 tools)
 
-- [ ] 2.1 Implement click-element command in extension
-- [ ] 2.2 Implement fill-input command in extension
-- [ ] 2.3 Implement scroll-to-element command in extension
-- [ ] 2.4 Implement execute-script command in extension
-- [ ] 2.5 Implement highlight-element command in extension
-- [ ] 2.6 Implement extract-element-text command in extension
-- [ ] 2.7 Implement extract-element-attribute command in extension
-- [ ] 2.8 Implement simulate-keypress command in extension
+- [x] 2.1 Implement click-element command in extension
+- [x] 2.2 Implement fill-input command in extension
+- [x] 2.3 Implement scroll-to-element command in extension
+- [x] 2.4 Implement execute-script command in extension
+- [x] 2.5 Implement highlight-element command in extension
+- [x] 2.6 Implement extract-element-text command in extension
+- [x] 2.7 Implement extract-element-attribute command in extension
+- [x] 2.8 Implement simulate-keypress command in extension
 - [ ] 2.9 Add Zod schemas for all 8 scripting tools in mcp-server/server.ts
 - [ ] 2.10 Add command dispatch for scripting commands in mcp-server/browser-api.ts
 
