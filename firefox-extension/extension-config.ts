@@ -157,6 +157,32 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "select-multiple-tabs",
     name: "Select Multiple Tabs",
     description: "Allows the MCP server to select/highlight multiple tabs at once"
+  },
+  // Window Management Tools
+  {
+    id: "create-browser-window",
+    name: "Create Browser Window",
+    description: "Allows the MCP server to create new browser windows"
+  },
+  {
+    id: "get-window-list",
+    name: "Get Window List",
+    description: "Allows the MCP server to get a list of all open windows"
+  },
+  {
+    id: "update-browser-window",
+    name: "Update Browser Window",
+    description: "Allows the MCP server to update window properties (position, size, state)"
+  },
+  {
+    id: "close-browser-window",
+    name: "Close Browser Window",
+    description: "Allows the MCP server to close browser windows"
+  },
+  {
+    id: "move-tab-to-window",
+    name: "Move Tab to Window",
+    description: "Allows the MCP server to move tabs between windows"
   }
 ];
 
@@ -194,6 +220,12 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "navigate-tab-forward": "navigate-tab-forward",
   "print-tab": "print-browser-tab",
   "select-multiple-tabs": "select-multiple-tabs",
+  // Window Management Commands
+  "create-window": "create-browser-window",
+  "get-window-list": "get-window-list",
+  "update-window": "update-browser-window",
+  "close-window": "close-browser-window",
+  "move-tab-to-window": "move-tab-to-window",
 };
 
 // Storage schema for tool settings

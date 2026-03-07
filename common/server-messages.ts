@@ -189,6 +189,49 @@ export interface SelectMultipleTabsServerMessage extends ServerMessageBase {
   activeTabId?: number;
 }
 
+// Window Management Command Types
+
+export interface CreateWindowServerMessage extends ServerMessageBase {
+  cmd: "create-window";
+  url?: string[];
+  width?: number;
+  height?: number;
+  left?: number;
+  top?: number;
+  focused?: boolean;
+  incognito?: boolean;
+  type?: "normal" | "popup";
+}
+
+export interface GetWindowListServerMessage extends ServerMessageBase {
+  cmd: "get-window-list";
+  populate?: boolean;
+  windowTypes?: string[];
+}
+
+export interface UpdateWindowServerMessage extends ServerMessageBase {
+  cmd: "update-window";
+  windowId: number;
+  left?: number;
+  top?: number;
+  width?: number;
+  height?: number;
+  focused?: boolean;
+  state?: "normal" | "minimized" | "maximized" | "fullscreen";
+}
+
+export interface CloseWindowServerMessage extends ServerMessageBase {
+  cmd: "close-window";
+  windowId: number;
+}
+
+export interface MoveTabToWindowServerMessage extends ServerMessageBase {
+  cmd: "move-tab-to-window";
+  tabId: number;
+  windowId: number;
+  index?: number;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -219,6 +262,11 @@ export type ServerMessage =
   | NavigateTabBackServerMessage
   | NavigateTabForwardServerMessage
   | PrintTabServerMessage
-  | SelectMultipleTabsServerMessage;
+  // Window Management
+  | CreateWindowServerMessage
+  | GetWindowListServerMessage
+  | UpdateWindowServerMessage
+  | CloseWindowServerMessage
+  | MoveTabToWindowServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };

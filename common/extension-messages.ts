@@ -82,6 +82,46 @@ export interface ListRegisteredShortcutsResultExtensionMessage extends Extension
   shortcuts: RegisteredShortcut[];
 }
 
+// Window Management Extension Messages
+
+export interface BrowserWindow {
+  id?: number;
+  title?: string;
+  url?: string;
+  focused?: boolean;
+  top?: number;
+  left?: number;
+  width?: number;
+  height?: number;
+  tabs?: BrowserTab[];
+}
+
+export interface WindowCreatedExtensionMessage extends ExtensionMessageBase {
+  resource: "window-created";
+  windowId: number;
+}
+
+export interface WindowListExtensionMessage extends ExtensionMessageBase {
+  resource: "window-list";
+  windows: BrowserWindow[];
+}
+
+export interface WindowUpdatedExtensionMessage extends ExtensionMessageBase {
+  resource: "window-updated";
+  windowId: number;
+}
+
+export interface WindowClosedExtensionMessage extends ExtensionMessageBase {
+  resource: "window-closed";
+  windowId: number;
+}
+
+export interface TabMovedToWindowExtensionMessage extends ExtensionMessageBase {
+  resource: "tab-moved-to-window";
+  tabId: number;
+  windowId: number;
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -92,7 +132,12 @@ export type ExtensionMessage =
   | TabsClosedExtensionMessage
   | TabGroupCreatedExtensionMessage
   | RegisterKeyboardShortcutResultExtensionMessage
-  | ListRegisteredShortcutsResultExtensionMessage;
+  | ListRegisteredShortcutsResultExtensionMessage
+  | WindowCreatedExtensionMessage
+  | WindowListExtensionMessage
+  | WindowUpdatedExtensionMessage
+  | WindowClosedExtensionMessage
+  | TabMovedToWindowExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

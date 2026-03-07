@@ -170,6 +170,41 @@ export class MessageHandler {
       case "select-multiple-tabs":
         await this.selectMultipleTabs(req.correlationId, req.tabIds, req.activeTabId);
         break;
+      // Window Management Commands
+      case "create-window":
+        await this.createWindow(
+          req.correlationId,
+          req.url,
+          req.width,
+          req.height,
+          req.left,
+          req.top,
+          req.focused,
+          req.incognito,
+          req.type
+        );
+        break;
+      case "get-window-list":
+        await this.getWindowList(req.correlationId, req.populate, req.windowTypes);
+        break;
+      case "update-window":
+        await this.updateWindow(
+          req.correlationId,
+          req.windowId,
+          req.left,
+          req.top,
+          req.width,
+          req.height,
+          req.focused,
+          req.state
+        );
+        break;
+      case "close-window":
+        await this.closeWindow(req.correlationId, req.windowId);
+        break;
+      case "move-tab-to-window":
+        await this.moveTabToWindow(req.correlationId, req.tabId, req.windowId, req.index);
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -1459,6 +1494,205 @@ export class MessageHandler {
       correlationId,
       selectedCount: validTabIds.length,
       activeTabId: finalActiveTabId,
+    });
+  }
+
+  // ============================================
+  // Window Management Implementation
+  // ============================================
+
+  private async createWindow(
+    correlationId: string,
+    url?: string[],
+    width?: number,
+    height?: number,
+    left?: number,
+    top?: number,
+    focused?: boolean,
+    incognito?: boolean,
+    type?: "normal" | "popup"
+  ): Promise<void> {
+    // Validate URLs if provided
+    if (url && url.length > 0) {
+      for (const u of url) {
+        if (!u.startsWith("https://")) {
+          throw new Error(`Invalid URL: ${u}. URLs must start with https://`);
+        }
+        if (await isDomainInDenyList(u)) {
+          throw new Error(`Domain in user defined deny list: ${u}`);
+        }
+      }
+    }
+
+    const createData: browser.windows.CreateCreateDataType = {
+      url,
+      width,
+      height,
+      left,
+      top,
+      focused,
+      incognito,
+      type,
+    };
+
+    // Remove undefined values
+    Object.keys(createData).forEach(key => {
+      if (createData[key as keyof browser.windows.CreateCreateDataType] === undefined) {
+        delete createData[key as keyof browser.windows.CreateCreateDataType];
+      }
+    });
+
+    const newWindow = await browser.windows.create(createData);
+
+    await this.client.sendResourceToServer({
+      resource: "window-created",
+      correlationId,
+      windowId: newWindow.id!,
+    });
+  }
+
+  private async getWindowList(
+    correlationId: string,
+    populate?: boolean,
+    windowTypes?: string[]
+  ): Promise<void> {
+    const query: browser.windows.QueryQueryType = {
+      populate,
+      windowTypes: windowTypes as browser.windows.WindowType[],
+    };
+
+    // Remove undefined values
+    Object.keys(query).forEach(key => {
+      if (query[key as keyof browser.windows.QueryQueryType] === undefined) {
+        delete query[key as keyof browser.windows.QueryQueryType];
+      }
+    });
+
+    const windows = await browser.windows.getAll(query);
+
+    await this.client.sendResourceToServer({
+      resource: "window-list",
+      correlationId,
+      windows: windows.map(win => ({
+        id: win.id,
+        title: win.title,
+        url: win.url,
+        focused: win.focused,
+        top: win.top,
+        left: win.left,
+        width: win.width,
+        height: win.height,
+        tabs: win.tabs?.map(tab => ({
+          id: tab.id,
+          url: tab.url,
+          title: tab.title,
+          lastAccessed: tab.lastAccessed,
+        })),
+      })),
+    });
+  }
+
+  private async updateWindow(
+    correlationId: string,
+    windowId: number,
+    left?: number,
+    top?: number,
+    width?: number,
+    height?: number,
+    focused?: boolean,
+    state?: "normal" | "minimized" | "maximized" | "fullscreen"
+  ): Promise<void> {
+    // Check if window exists
+    try {
+      await browser.windows.get(windowId);
+    } catch (error) {
+      throw new Error(`Window ${windowId} not found`);
+    }
+
+    const updateData: browser.windows.UpdateUpdateInfoType = {
+      left,
+      top,
+      width,
+      height,
+      focused,
+      state,
+    };
+
+    // Remove undefined values
+    Object.keys(updateData).forEach(key => {
+      if (updateData[key as keyof browser.windows.UpdateUpdateInfoType] === undefined) {
+        delete updateData[key as keyof browser.windows.UpdateUpdateInfoType];
+      }
+    });
+
+    await browser.windows.update(windowId, updateData);
+
+    await this.client.sendResourceToServer({
+      resource: "window-updated",
+      correlationId,
+      windowId,
+    });
+  }
+
+  private async closeWindow(
+    correlationId: string,
+    windowId: number
+  ): Promise<void> {
+    // Get all windows to check if this is the last window
+    const allWindows = await browser.windows.getAll({ windowTypes: ["normal", "popup"] });
+    
+    if (allWindows.length <= 1) {
+      throw new Error("Cannot close the last browser window");
+    }
+
+    // Check if window exists
+    try {
+      await browser.windows.get(windowId);
+    } catch (error) {
+      throw new Error(`Window ${windowId} not found`);
+    }
+
+    await browser.windows.remove(windowId);
+
+    await this.client.sendResourceToServer({
+      resource: "window-closed",
+      correlationId,
+      windowId,
+    });
+  }
+
+  private async moveTabToWindow(
+    correlationId: string,
+    tabId: number,
+    windowId: number,
+    index?: number
+  ): Promise<void> {
+    // Check if tab exists
+    let tab;
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch (error) {
+      throw new Error(`Tab ${tabId} not found`);
+    }
+
+    // Check if target window exists
+    try {
+      await browser.windows.get(windowId);
+    } catch (error) {
+      throw new Error(`Window ${windowId} not found`);
+    }
+
+    // Move the tab to the target window
+    await browser.tabs.move(tabId, {
+      windowId,
+      index: index ?? -1, // Default to end of tab strip
+    });
+
+    await this.client.sendResourceToServer({
+      resource: "tab-moved-to-window",
+      correlationId,
+      tabId,
+      windowId,
     });
   }
 }

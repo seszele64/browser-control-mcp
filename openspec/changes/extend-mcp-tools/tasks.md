@@ -46,11 +46,11 @@
 
 ## 5. Priority 4: Window Management (5 tools)
 
-- [ ] 5.1 Implement create-window command in extension
-- [ ] 5.2 Implement get-window-list command in extension
-- [ ] 5.3 Implement update-window command in extension
-- [ ] 5.4 Implement close-window command in extension
-- [ ] 5.5 Implement move-tab-to-window command in extension
+- [x] 5.1 Implement create-window command in extension
+- [x] 5.2 Implement get-window-list command in extension
+- [x] 5.3 Implement update-window command in extension
+- [x] 5.4 Implement close-window command in extension
+- [x] 5.5 Implement move-tab-to-window command in extension
 - [ ] 5.6 Add Zod schemas for all 5 window management tools in mcp-server/server.ts
 - [ ] 5.7 Add command dispatch for window management commands in mcp-server/browser-api.ts
 
