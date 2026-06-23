@@ -553,6 +553,31 @@ export class MessageHandler {
     }
   }
 
+  /**
+   * Check if the `trialML` optional permission has been granted.
+   * Opens the options page to request it if not.
+   */
+  private async checkForTrialMlPermission(): Promise<void> {
+    return this.checkForGlobalPermission(["trialML"]);
+  }
+
+  /**
+   * Try to create a Firefox trial ML engine for the given task.
+   * Requires the `trialML` optional permission.
+   */
+  private async createTrialMlEngine(taskName: string): Promise<unknown | null> {
+    const trialMl = (browser as any).trial?.ml;
+    if (typeof trialMl?.createEngine !== "function") {
+      return null;
+    }
+    try {
+      return await trialMl.createEngine({ taskName });
+    } catch (error) {
+      console.error(`Failed to create trial ML engine for ${taskName}:`, error);
+      return null;
+    }
+  }
+
   private async sendTabsContent(
     correlationId: string,
     tabId: number,
@@ -1953,9 +1978,6 @@ export class MessageHandler {
     tabId: number,
     maxLength?: number
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
-
     // Get tab content
     const tab = await browser.tabs.get(tabId);
     if (tab.url && (await isDomainInDenyList(tab.url))) {
@@ -1989,17 +2011,18 @@ export class MessageHandler {
 
     let summary: string;
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.summarizeText === "function") {
+    // Try to use Firefox trial ML API if permission granted
+    await this.checkForTrialMlPermission();
+    const engine = await this.createTrialMlEngine("summarization");
+    if (engine) {
       try {
         const options: any = {};
         if (maxLength) {
           options.maxLength = maxLength;
         }
-        summary = await (browser as any).ml.summarizeText(pageText, options);
+        summary = await (browser as any).trial.ml.runEngine(engine, pageText, options);
       } catch (mlError) {
-        console.error("ML summarizeText failed, using fallback:", mlError);
-        // Fallback: extract first few paragraphs
+        console.error("trial ML summarization failed, using fallback:", mlError);
         summary = this.fallbackSummarize(pageText, maxLength || 500);
       }
     } else {
@@ -2038,23 +2061,22 @@ export class MessageHandler {
     text: string,
     categories: string[]
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
-
     let results: { category: string; confidence: number }[];
     let category: string;
     let confidence: number;
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.classifyText === "function") {
+    // Try to use Firefox trial ML API if permission granted
+    await this.checkForTrialMlPermission();
+    const engine = await this.createTrialMlEngine("text-classification");
+    if (engine) {
       try {
-        const mlResults = await (browser as any).ml.classifyText(text, categories);
+        const mlResults = await (browser as any).trial.ml.runEngine(engine, text, { labels: categories });
         results = mlResults.map((r: any) => ({
-          category: r.category,
+          category: r.category ?? r.label,
           confidence: r.confidence,
         }));
       } catch (mlError) {
-        console.error("ML classifyText failed, using fallback:", mlError);
+        console.error("trial ML classifyText failed, using fallback:", mlError);
         results = this.fallbackClassify(text, categories);
       }
     } else {
@@ -2123,25 +2145,25 @@ export class MessageHandler {
     context: string,
     question: string
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
-
     let answer: string;
     let confidence: number | undefined;
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.answerQuestion === "function") {
+    // Try to use Firefox trial ML API if permission granted
+    await this.checkForTrialMlPermission();
+    const engine = await this.createTrialMlEngine("question-answering");
+    if (engine) {
       try {
-        const result = await (browser as any).ml.answerQuestion(context, question);
+        const result = await (browser as any).trial.ml.runEngine(engine, { context, question });
         answer = result.answer;
         confidence = result.confidence;
       } catch (mlError) {
-        console.error("ML answerQuestion failed:", mlError);
-        throw new Error("ML answer-question feature is not available in this Firefox build. Firefox 133+ with ML API support required.");
+        console.error("trial ML answerQuestion failed, using fallback:", mlError);
+        answer = this.fallbackAnswerQuestion(context, question);
+        confidence = undefined;
       }
     } else {
-      // No fallback - ML API required for Q&A
-      throw new Error("ML answer-question feature requires Firefox 133+ with ML API support. The ML API is not available in this Firefox build.");
+      // Fallback: simple context keyword extraction
+      answer = this.fallbackAnswerQuestion(context, question);
     }
 
     await this.client.sendResourceToServer({
@@ -2152,27 +2174,59 @@ export class MessageHandler {
     });
   }
 
+  /**
+   * Fallback question answering using simple context matching.
+   */
+  private fallbackAnswerQuestion(context: string, question: string): string {
+    const questionLower = question.toLowerCase();
+    const sentences = context
+      .replace(/\s+/g, " ")
+      .split(/[.!?]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    // Try to find sentences that mention keywords from the question
+    const questionWords = questionLower
+      .split(/\W+/)
+      .filter(w => w.length > 2);
+
+    let bestSentence = sentences[0] || "";
+    let bestScore = -1;
+    for (const sentence of sentences) {
+      const sentenceLower = sentence.toLowerCase();
+      const score = questionWords.reduce((acc, word) => acc + (sentenceLower.includes(word) ? 1 : 0), 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestSentence = sentence;
+      }
+    }
+
+    if (!bestSentence) {
+      return "Unable to determine an answer from the provided context.";
+    }
+    return bestSentence;
+  }
+
   private async extractEntities(
     correlationId: string,
     text: string,
     entityTypes?: string[]
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
-
     let entities: Array<{ text: string; type: string; confidence?: number }>;
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.extractEntities === "function") {
+    // Try to use Firefox trial ML API if permission granted
+    await this.checkForTrialMlPermission();
+    const engine = await this.createTrialMlEngine("entity-recognition");
+    if (engine) {
       try {
-        const mlEntities = await (browser as any).ml.extractEntities(text, entityTypes);
+        const mlEntities = await (browser as any).trial.ml.runEngine(engine, text, { entityTypes });
         entities = mlEntities.map((e: any) => ({
           text: e.text,
           type: e.type,
           confidence: e.confidence,
         }));
       } catch (mlError) {
-        console.error("ML extractEntities failed, using fallback:", mlError);
+        console.error("trial ML extractEntities failed, using fallback:", mlError);
         entities = this.fallbackExtractEntities(text, entityTypes);
       }
     } else {
@@ -2233,31 +2287,30 @@ export class MessageHandler {
     targetLanguage: string,
     sourceLanguage?: string
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
-
     let translatedText: string;
     let detectedSourceLanguage = sourceLanguage || "auto";
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.translate === "function") {
+    // Try to use Firefox trial ML API if permission granted
+    await this.checkForTrialMlPermission();
+    const engine = await this.createTrialMlEngine("translation");
+    if (engine) {
       try {
         const options: any = {
           from: sourceLanguage || "auto",
           to: targetLanguage,
         };
-        const result = await (browser as any).ml.translate(text, options);
+        const result = await (browser as any).trial.ml.runEngine(engine, text, options);
         translatedText = result.translatedText;
         if (result.detectedLanguage) {
           detectedSourceLanguage = result.detectedLanguage;
         }
       } catch (mlError) {
-        console.error("ML translate failed:", mlError);
-        throw new Error("ML translate-text feature is not available in this Firefox build. Firefox 133+ with ML API support required.");
+        console.error("trial ML translate failed, using fallback:", mlError);
+        translatedText = this.fallbackTranslate(text, sourceLanguage, targetLanguage);
       }
     } else {
-      // No fallback - ML API required for translation
-      throw new Error("ML translate-text feature requires Firefox 133+ with ML API support. The ML API is not available in this Firefox build.");
+      // Fallback: simple passthrough indicating no translation available
+      translatedText = this.fallbackTranslate(text, sourceLanguage, targetLanguage);
     }
 
     await this.client.sendResourceToServer({
@@ -2267,6 +2320,13 @@ export class MessageHandler {
       sourceLanguage: detectedSourceLanguage,
       targetLanguage,
     });
+  }
+
+  /**
+   * Fallback translation that returns the original text with a note.
+   */
+  private fallbackTranslate(text: string, sourceLanguage?: string, targetLanguage?: string): string {
+    return `[Translation unavailable - trial ML engine not accessible] ${text}`;
   }
 
   // ============================================

@@ -170,17 +170,20 @@ The MCP server and Firefox extension combo is designed to be more secure than we
 The extension requires specific Firefox permissions based on the tools you want to use:
 
 - **tabs**: Tab management (open, close, reorder, group, etc.)
-- **windows**: Window management (create, update, close)
+- **tabGroups**: Tab group management
 - **activeTab**: Content extraction from current tab
-- **scripting**: Web automation (click, fill, execute scripts)
 - **history**: Browse and search history
 - **bookmarks**: Manage bookmarks
 - **downloads**: Handle downloads
 - **cookies**: Manage cookies
 - **storage**: Extension storage access
 - **alarms**: Scheduled tasks
-- **commands**: Keyboard shortcuts
-- **webRequest**: Network monitoring
+- **webRequest** / **webRequestBlocking**: Network monitoring
+- **trialML** (optional): On-device AI/ML features (summarize, classify, answer, entities, translate)
+- **find** (optional): Find and highlight text in tabs
+- **\*://\*/\*** (optional): Access to all websites
+
+Keyboard shortcuts are declared via the top-level `commands` manifest key.
 
 ### Option 1: Install the Firefox and Claude Desktop extensions
 

@@ -3,15 +3,17 @@
     "name": "Browser Control MCP",
     "version": "1.5.0",
     "description": "An extension that allows a local MCP server to perform actions on the browser.",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "browser-control-mcp@browser-control-mcp.github.io",
+            "strict_min_version": "131.0"
+        }
+    },
     "permissions": [
         "tabs",
         "tabGroups",
         "history",
         "storage",
-        "scripting",
-        "commands",
-        "windows",
-        "ml",
         "webRequest",
         "webRequestBlocking",
         "alarms",
@@ -21,12 +23,20 @@
     ],
     "optional_permissions": [
         "*://*/*",
-        "find"
+        "find",
+        "trialML"
     ],
+    "commands": {
+        "shortcut-1": { "description": "Dynamic keyboard shortcut 1 (configurable via register-keyboard-shortcut)" },
+        "shortcut-2": { "description": "Dynamic keyboard shortcut 2 (configurable via register-keyboard-shortcut)" },
+        "shortcut-3": { "description": "Dynamic keyboard shortcut 3 (configurable via register-keyboard-shortcut)" },
+        "shortcut-4": { "description": "Dynamic keyboard shortcut 4 (configurable via register-keyboard-shortcut)" },
+        "shortcut-5": { "description": "Dynamic keyboard shortcut 5 (configurable via register-keyboard-shortcut)" }
+    },
     "background": {
       "scripts": ["dist/background.js"]
     },
     "options_ui": {
       "page": "options.html"
     }
-  }
+}

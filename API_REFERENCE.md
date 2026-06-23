@@ -1827,13 +1827,13 @@ Set data in extension storage.
 
 ### 11. ML API
 
-**Note:** ML API tools require Firefox 133+ as they use Firefox's on-device AI capabilities.
+**Note:** ML API tools use Firefox's experimental on-device AI capabilities via `browser.trial.ml`. The `trialML` optional permission must be granted at runtime, and the API is only available in supported Firefox builds.
 
 #### ml-summarize-page
 
 Summarize web page content using Firefox's local ML API.
 
-**Permissions:** `scripting`, `activeTab`
+**Permissions:** `tabs`, `trialML`
 
 **Parameters:**
 
@@ -1865,7 +1865,7 @@ Summarize web page content using Firefox's local ML API.
 
 Classify text into categories using on-device ML.
 
-**Permissions:** None (runs locally)
+**Permissions:** `trialML`
 
 **Parameters:**
 
@@ -1897,7 +1897,7 @@ Classify text into categories using on-device ML.
 
 Answer questions using on-device ML.
 
-**Permissions:** None (runs locally)
+**Permissions:** `trialML`
 
 **Parameters:**
 
@@ -1929,7 +1929,7 @@ Answer questions using on-device ML.
 
 Extract named entities from text.
 
-**Permissions:** None (runs locally)
+**Permissions:** `trialML`
 
 **Parameters:**
 
@@ -1961,7 +1961,7 @@ Extract named entities from text.
 
 Translate text using on-device ML.
 
-**Permissions:** None (runs locally)
+**Permissions:** `trialML`
 
 **Parameters:**
 
@@ -1997,7 +1997,7 @@ Translate text using on-device ML.
 
 Register a global keyboard shortcut.
 
-**Permissions:** `commands`
+**Permissions:** None (`commands` is a top-level manifest key, not a permission)
 
 **Parameters:**
 
@@ -2029,7 +2029,7 @@ Register a global keyboard shortcut.
 
 List all registered global shortcuts.
 
-**Permissions:** `commands`
+**Permissions:** None (`commands` is a top-level manifest key, not a permission)
 
 **Parameters:** None
 

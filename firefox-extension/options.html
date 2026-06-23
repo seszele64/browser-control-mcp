@@ -396,6 +396,38 @@
     </div>
 
     <div class="section-container">
+      <h2>Permissions</h2>
+      <div class="section-content">
+        <p>Grant optional browser capabilities used by some MCP tools:</p>
+
+        <div class="permission-row" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee;">
+          <div style="flex: 1; padding-right: 20px;">
+            <div class="tool-name">Find & Highlight</div>
+            <div class="tool-description">Allows the extension to find and highlight text in browser tabs.</div>
+          </div>
+          <button class="copy-button" id="request-find-permission">Request Permission</button>
+        </div>
+
+        <div class="permission-row" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee;">
+          <div style="flex: 1; padding-right: 20px;">
+            <div class="tool-name">On-device AI / ML</div>
+            <div class="tool-description">Allows the extension to use Firefox's experimental on-device AI features (summarize, classify, answer, entities, translate).</div>
+          </div>
+          <button class="copy-button" id="request-trialml-permission">Request Permission</button>
+        </div>
+
+        <div class="permission-row" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 0;">
+          <div style="flex: 1; padding-right: 20px;">
+            <div class="tool-name">All Websites</div>
+            <div class="tool-description">Allows the extension to interact with any website. You can also grant this per-domain when a tool requests it.</div>
+          </div>
+          <button class="copy-button" id="request-all-urls-permission">Request Permission</button>
+        </div>
+        <div class="status" id="permissions-status"></div>
+      </div>
+    </div>
+
+    <div class="section-container">
       <h2>Tool Permissions</h2>
       <div class="section-content">
         <p>Enable or disable specific MCP tools that can interact with your browser:</p>
