@@ -81,10 +81,10 @@ interface ExtensionMessageBase {
 
 ### D3: ML API Version Gating
 
-**Decision**: ML tools check Firefox version (133+) at runtime and return clear error if unsupported
+**Decision**: ML tools check Firefox version (134+) at runtime and return clear error if unsupported
 
 **Rationale**:
-- Firefox 133 introduced experimental ML API
+- Firefox 134 introduced experimental ML API
 - Allows graceful degradation on older versions
 - Clear error messaging for users
 
@@ -171,7 +171,7 @@ interface ExtensionMessageBase {
 **Risk**: Firefox ML API is experimental and may change
 
 **Mitigation**:
-- Version gating (Firefox 133+)
+- Version gating (Firefox 134+)
 - Try/catch around ML calls
 - Graceful degradation message
 

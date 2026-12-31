@@ -176,13 +176,15 @@ firefox-extension/
 | `scripting` | Execute scripts in tabs |
 | `commands` | Register keyboard shortcuts |
 | `windows` | Create and manage windows |
-| `ml` | Firefox ML API (Firefox 133+) |
+| `trialML` (optional) | Firefox ML API (Firefox 134+) |
 | `webRequest` | Monitor network requests |
 | `webRequestBlocking` | Block/modify requests |
 | `alarms` | Scheduled tasks |
 | `bookmarks` | Read/write bookmarks |
 | `downloads` | Manage downloads |
 | `cookies` | Read/write cookies |
+
+**Trial ML note:** The optional `trialML` permission gates Firefox's experimental `trial.ml` API (Firefox 134+, `browser.trial.ml`). It allows only one ML engine per extension at a time and exposes no delete or task-switch API: ML handlers track the first task used in a session, and a different ML task falls back to heuristics until the extension reloads (or the engine is evicted). `ml-classify-text` uses the `zero-shot-classification` task and `ml-translate-text` uses `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`), whose first use downloads model files. The `trial.ml` / `trialML` API is experimental and may change or be removed in future Firefox versions.
 
 ---
 
@@ -583,10 +585,18 @@ The extension uses Manifest V2 with the following key configuration:
   "manifest_version": 2,
   "name": "Browser Control MCP",
   "version": "1.5.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "strict_min_version": "134.0"
+    }
+  },
   "permissions": [
     "tabs", "tabGroups", "history", "storage", "scripting",
-    "commands", "windows", "ml", "webRequest", "webRequestBlocking",
+    "commands", "windows", "webRequest", "webRequestBlocking",
     "alarms", "bookmarks", "downloads", "cookies"
+  ],
+  "optional_permissions": [
+    "*://*/*", "find", "trialML"
   ],
   "background": {
     "scripts": ["dist/background.js"]
@@ -743,7 +753,7 @@ expect(browser.tabs.create).toHaveBeenCalledWith({ url: 'https://example.com' })
 │  - Tabs, Windows, History                                                  │
 │  - Bookmarks, Downloads, Cookies                                            │
 │  - Scripting, webRequest                                                   │
-│  - ML APIs (Firefox 133+)                                                  │
+│  - ML APIs (Firefox 134+)                                                  │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 

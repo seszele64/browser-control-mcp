@@ -1827,7 +1827,12 @@ Set data in extension storage.
 
 ### 11. ML API
 
-**Note:** ML API tools use Firefox's experimental on-device AI capabilities via `browser.trial.ml`. The `trialML` optional permission must be granted at runtime, and the API is only available in supported Firefox builds.
+**Note:** ML API tools use Firefox's experimental on-device AI capabilities via `browser.trial.ml` (Firefox 134+). The `trialML` optional permission must be granted at runtime; if it is not granted or the API is unavailable, the tools fall back to heuristic text analysis.
+
+**Behaviour notes:**
+- **One engine per extension**: Firefox `trial.ml` allows only one ML engine per extension at a time and has no delete or task-switch API. Only the first ML task used in an extension session gets ML results; using a different ML tool in the same session falls back to heuristics until the extension reloads (or the engine is evicted).
+- **First-run downloads and timeout**: First use downloads model files (the quantized `m2m100` translation model is roughly 0.6–0.95 GB) and may take minutes. ML (`ml-*`) MCP requests use an extended timeout to allow the first download, while other requests keep the short timeout.
+- **Experimental**: The Firefox `trial.ml` / `trialML` API is experimental and may change or be removed in future Firefox versions.
 
 #### ml-summarize-page
 
@@ -1840,7 +1845,7 @@ Summarize web page content using Firefox's local ML API.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `tabId` | number | Yes | The tab ID to summarize |
-| `maxLength` | number | No | Max summary length (10-500, default: 500) |
+| `maxLength` | number | No | Max summary length in characters (10-500, default: 500); sentence-aware, keeping whole sentences while they fit |
 
 **Response:** Summary text
 
@@ -1857,7 +1862,7 @@ Summarize web page content using Firefox's local ML API.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1876,6 +1881,8 @@ Classify text into categories using on-device ML.
 
 **Response:** Category with confidence score and all results
 
+**Note:** Uses the `zero-shot-classification` task so the caller-supplied `categories` are honored (results are limited to the requested categories).
+
 **Example:**
 ```json
 {
@@ -1889,7 +1896,7 @@ Classify text into categories using on-device ML.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1921,7 +1928,7 @@ Answer questions using on-device ML.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1936,9 +1943,11 @@ Extract named entities from text.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `text` | string | Yes | Text to extract from |
-| `entityTypes` | ("person" \| "location" \| "organization" \| "date" \| "email")[] | No | Types to extract |
+| `entityTypes` | ("person" \| "location" \| "organization" \| "miscellaneous" \| "date" \| "email")[] | No | Types to extract |
 
 **Response:** Extracted entities grouped by type
+
+**Note:** The ML token-classification model emits only `person`, `location`, `organization`, and `miscellaneous` (`PER`/`LOC`/`ORG`/`MISC`). `date` and `email` are recognized only by the heuristic fallback when ML is unavailable; with an ML engine active, requesting only unsupported entity types (e.g. `["date"]` or `["email"]`) returns an empty `entities` list.
 
 **Example:**
 ```json
@@ -1953,7 +1962,7 @@ Extract named entities from text.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1968,10 +1977,12 @@ Translate text using on-device ML.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `text` | string | Yes | Text to translate |
-| `targetLanguage` | string | Yes | 2-char ISO 639-1 code (e.g., 'es', 'fr') |
-| `sourceLanguage` | string | No | 2-char code (auto-detect if omitted) |
+| `targetLanguage` | string | Yes | 2-letter m2m100 language code (e.g., 'es', 'fr') |
+| `sourceLanguage` | string | No | 2-letter m2m100 language code (auto-detect if omitted) |
 
 **Response:** Translated text with source/target languages
+
+**Note:** Creates the translation engine with `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`) and accepts 2-letter m2m100 language codes. The first use downloads model files (roughly 0.6–0.95 GB quantized) and may take minutes; `ml-*` requests use an extended timeout to allow the first download.
 
 **Example:**
 ```json
@@ -1987,7 +1998,7 @@ Translate text using on-device ML.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 

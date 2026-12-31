@@ -1,4 +1,4 @@
-# AI Automation Examples (Firefox 133+)
+# AI Automation Examples (Firefox 134+)
 
 ## Summarize Article
 
@@ -32,4 +32,4 @@ Based on the content of this page, answer: What are the main benefits described?
 
 ## Note
 
-AI features require Firefox 133 or later and use on-device AI (no data sent to external servers).
+AI features require Firefox 134 or later and use on-device AI (no data sent to external servers).

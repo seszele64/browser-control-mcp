@@ -23,6 +23,9 @@ import * as crypto from "crypto";
 
 const WS_DEFAULT_PORT = 8089;
 const EXTENSION_RESPONSE_TIMEOUT_MS = 1000;
+// ML commands may download a model on first use (minutes), so they get a much
+// longer response timeout than ordinary browser commands.
+const ML_EXTENSION_RESPONSE_TIMEOUT_MS = 600000;
 
 interface ExtensionRequestResolver<T extends ExtensionMessage["resource"]> {
   resource: T;
@@ -134,7 +137,8 @@ export class BrowserAPI {
   close() {
     this.rejectAllPendingRequests("Server is shutting down");
     if (this.ws) {
-      this.ws.removeAllListeners();
+      this.ws.removeAllListeners("message");
+      this.ws.removeAllListeners("close");
       this.ws.close();
       this.ws = null;
     }
@@ -572,7 +576,11 @@ export class BrowserAPI {
       tabId,
       maxLength,
     });
-    const message = await this.waitForResponse(correlationId, "page-summarized");
+    const message = await this.waitForResponse(
+      correlationId,
+      "page-summarized",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { summary: message.summary, tabId: message.tabId };
   }
 
@@ -582,7 +590,11 @@ export class BrowserAPI {
       text,
       categories,
     });
-    const message = await this.waitForResponse(correlationId, "text-classified");
+    const message = await this.waitForResponse(
+      correlationId,
+      "text-classified",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { 
       category: message.category, 
       confidence: message.confidence, 
@@ -596,7 +608,11 @@ export class BrowserAPI {
       context,
       question,
     });
-    const message = await this.waitForResponse(correlationId, "question-answered");
+    const message = await this.waitForResponse(
+      correlationId,
+      "question-answered",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { answer: message.answer, confidence: message.confidence };
   }
 
@@ -606,7 +622,11 @@ export class BrowserAPI {
       text,
       entityTypes,
     });
-    const message = await this.waitForResponse(correlationId, "entities-extracted");
+    const message = await this.waitForResponse(
+      correlationId,
+      "entities-extracted",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { entities: message.entities };
   }
 
@@ -617,7 +637,11 @@ export class BrowserAPI {
       targetLanguage,
       sourceLanguage,
     });
-    const message = await this.waitForResponse(correlationId, "text-translated");
+    const message = await this.waitForResponse(
+      correlationId,
+      "text-translated",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { 
       translatedText: message.translatedText, 
       sourceLanguage: message.sourceLanguage, 
@@ -1035,14 +1059,15 @@ export class BrowserAPI {
 
   private async waitForResponse<T extends ExtensionMessage["resource"]>(
     correlationId: string,
-    resource: T
+    resource: T,
+    timeoutMs: number = EXTENSION_RESPONSE_TIMEOUT_MS
   ): Promise<Extract<ExtensionMessage, { resource: T }>> {
     return new Promise<Extract<ExtensionMessage, { resource: T }>>(
       (resolve, reject) => {
         const timeoutId = setTimeout(() => {
           this.extensionRequestMap.delete(correlationId);
           reject("Timed out waiting for response");
-        }, EXTENSION_RESPONSE_TIMEOUT_MS);
+        }, timeoutMs);
         this.extensionRequestMap.set(correlationId, {
           resolve: resolve as (value: ExtensionMessage) => void,
           resource,

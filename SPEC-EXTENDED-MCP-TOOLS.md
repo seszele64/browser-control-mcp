@@ -84,7 +84,7 @@ interface ExtensionMessageBase {
 | 2 | Keyboard Shortcuts | 2 | `commands` |
 | 3 | Advanced Tab Control | 12 | `tabs` (discard, reload, duplicate, zoom, mute, navigate, print) |
 | 4 | Window Management | 5 | `windows` |
-| 5 | ML API | 5 | `ml` (Firefox 133+) |
+| 5 | ML API | 5 | `trialML` (Firefox 134+) |
 | 6 | Network Monitoring | 4 | `webRequest` |
 | 7 | Scheduled Tasks | 3 | `alarms` |
 | 8 | Storage & Data | 3 | `storage` |
@@ -1369,9 +1369,9 @@ Move a tab to a different window.
 
 ## Priority 5: ML API (Local AI)
 
-### Category: Firefox 133+ On-Device Machine Learning
+### Category: Firefox 134+ On-Device Machine Learning
 
-**Note**: These tools require Firefox 133+ and utilize the experimental `ml` API for on-device machine learning. The API may have limited availability and capabilities.
+**Note**: These tools require Firefox 134+ and utilize the experimental `trial.ml` API for on-device machine learning. The API may have limited availability and capabilities.
 
 ---
 
@@ -1382,7 +1382,7 @@ Generate a summary of the current page content using local ML.
 ```json
 {
   "name": "summarize-page",
-  "description": "Generate a summary of the page content using Firefox's on-device ML (Firefox 133+)",
+  "description": "Generate a summary of the page content using Firefox's on-device ML (Firefox 134+)",
   "parameters": {
     "tabId": {
       "type": "number",
@@ -1393,7 +1393,7 @@ Generate a summary of the current page content using local ML.
       "type": "number",
       "required": false,
       "default": 500,
-      "description": "Maximum length of summary in words"
+      "description": "Maximum length of summary in characters (10-500, default: 500); whole sentences are kept while they fit, and the final sentence is truncated if it would exceed the limit"
     }
   },
   "returns": {
@@ -1414,7 +1414,7 @@ Generate a summary of the current page content using local ML.
     "Content extraction failed: Could not extract page content",
     "Summarization failed: ML processing failed"
   ],
-  "permissions": ["scripting", "ml"]
+  "permissions": ["tabs", "trialML"]
 }
 ```
 
@@ -1462,7 +1462,7 @@ Classify text content into categories using local ML.
     "ML Firefox version does not support ML API",
     "Classification failed: ML processing failed"
   ],
-  "permissions": ["ml"]
+  "permissions": ["trialML"]
 }
 ```
 
@@ -1504,7 +1504,7 @@ Answer a question based on provided context using local ML.
     "ML not available: This Firefox version does not support ML API",
     "Answer failed: ML processing failed"
   ],
-  "permissions": ["ml"]
+  "permissions": ["trialML"]
 }
 ```
 
@@ -1512,7 +1512,7 @@ Answer a question based on provided context using local ML.
 
 ### Tool: extract-entities
 
-Extract named entities (people, places, organizations) from text.
+Extract named entities (people, places, organizations, miscellaneous) from text.
 
 ```json
 {
@@ -1528,7 +1528,7 @@ Extract named entities (people, places, organizations) from text.
       "type": "array",
       "items": { "type": "string" },
       "required": false,
-      "description": "Types of entities to extract (person, location, organization, date, etc.)"
+      "description": "Types of entities to extract. ML token classification emits person, location, organization, miscellaneous (PER/LOC/ORG/MISC); date and email are recognized only by the heuristic fallback when ML is unavailable (with an active ML engine, requesting only unsupported types returns an empty entities list)"
     }
   },
   "returns": {
@@ -1556,7 +1556,7 @@ Extract named entities (people, places, organizations) from text.
     "ML not available: This Firefox version does not support ML API",
     "Extraction failed: ML processing failed"
   ],
-  "permissions": ["ml"]
+  "permissions": ["trialML"]
 }
 ```
 
@@ -1604,7 +1604,7 @@ Translate text between languages using local ML.
     "Translation failed: ML processing failed",
     "Unsupported language: Language pair not supported"
   ],
-  "permissions": ["ml"]
+  "permissions": ["trialML"]
 }
 ```
 
@@ -2950,14 +2950,14 @@ Extract all tables from a page.
     "webRequest",
     "webRequestBlocking",
     "zoom",
-    "printerProvider",
-    "ml"
+    "printerProvider"
   ],
   "optional_permissions": [
     "*://*/*",
     "find",
     "downloads.open",
-    "activeTab"
+    "activeTab",
+    "trialML"
   ],
   "host_permissions": [
     "*://*/*"
@@ -2973,7 +2973,7 @@ Extract all tables from a page.
 | Keyboard Shortcuts | `commands` |
 | Advanced Tab Control | `tabs`, `zoom` |
 | Window Management | `windows`, `tabs` |
-| ML API | `ml` |
+| ML API | `trialML` (optional); `tabs` for summarize-page |
 | Network Monitoring | `webRequest`, `webRequestBlocking`, `tabs` |
 | Scheduled Tasks | `alarms` |
 | Storage & Data | `storage` |
@@ -3086,7 +3086,7 @@ get-tab-content → summarize-page → extract-entities → classify-text
 | Phase 9 | Scheduled Tasks (3) | Automation |
 | Phase 10 | Keyboard Shortcuts (2) | Quick actions |
 | Phase 11 | Advanced Content Extraction (5) | Data harvesting |
-| Phase 12 | ML API (5) | Firefox 133+ only, experimental |
+| Phase 12 | ML API (5) | Firefox 134+ only, experimental |
 
 ---
 

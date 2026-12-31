@@ -58,13 +58,6 @@ The Browser Control MCP extension requires various permissions to provide its 65
 **Tools**: start-network-monitoring, stop-network-monitoring, get-network-logs, clear-network-logs
 **Why**: Allows intercepting and logging HTTP requests and responses.
 
-### AI Permissions (Firefox 133+)
-
-#### `trialML` (optional, Firefox 133+)
-**Required for**: ML API tools (5 tools)
-**Tools**: ml-summarize-page, ml-classify-text, ml-answer-question, ml-extract-entities, ml-translate-text
-**Why**: Enables access to Firefox's experimental on-device AI/ML capabilities (`browser.trial.ml`) for local processing. These tools use the browser's built-in AI features and do not send data to external servers. This permission is optional and must be requested at runtime.
-
 ### Content & ActiveTab Permissions
 
 #### `activeTab`
@@ -81,6 +74,13 @@ The Browser Control MCP extension requires various permissions to provide its 65
 #### `find`
 **Required for**: find-highlight-in-browser-tab
 **Why**: Allows finding and highlighting text in tabs. Requested at runtime via the options page.
+
+#### `trialML`
+**Required for**: ML API tools (5 tools)
+**Tools**: ml-summarize-page, ml-classify-text, ml-answer-question, ml-extract-entities, ml-translate-text
+**Why**: Enables access to Firefox's experimental on-device AI/ML capabilities (`browser.trial.ml`, Firefox 134+) for local processing. These tools use the browser's built-in AI features and do not send data to external servers. This permission is optional and must be requested at runtime. If it is not granted or the API is unavailable, the ML tools fall back to heuristic text analysis.
+
+**Note**: Firefox `trial.ml` allows only one ML engine per extension at a time and has no delete or task-switch API. Only the first ML task used in an extension session gets ML results; using a different ML tool in the same session falls back to heuristics until the extension reloads (or the engine is evicted). The `trial.ml` / `trialML` API is experimental and may change or be removed in future Firefox versions.
 
 ## Top-Level Manifest Keys
 
@@ -100,7 +100,7 @@ The extension declares keyboard shortcuts via the top-level `commands` key in `m
 | Data | cookies | 3 |
 | Automation | alarms | 3 |
 | Network | webRequest, webRequestBlocking | 4 |
-| AI | trialML (optional) | 5 |
+| AI | trialML (optional, Firefox 134+) | 5 |
 | Content | activeTab | 6 |
 | **Total** | | **64 tools** |
 

@@ -1178,7 +1178,7 @@ Use this checklist to verify all 65 tools are working correctly.
 | 50 | get-storage-data | `{"name":"get-storage-data","arguments":{}}` | Returns storage | [ ] |
 | 51 | set-storage-data | `{"name":"set-storage-data","arguments":{"data":{"key":"value"}}}` | Data stored | [ ] |
 
-### ML API - Firefox 133+ (5 tools)
+### ML API - Firefox 134+ (5 tools)
 
 | # | Tool | Test Command | Expected Result | Verified |
 |---|------|-------------|-----------------|----------|
@@ -1187,6 +1187,19 @@ Use this checklist to verify all 65 tools are working correctly.
 | 54 | ml-answer-question | `{"name":"ml-answer-question","arguments":{"context":"info","question":"what?"}}` | Question answered | [ ] |
 | 55 | ml-extract-entities | `{"name":"ml-extract-entities","arguments":{"text":"John lives in NYC"}}` | Entities extracted | [ ] |
 | 56 | ml-translate-text | `{"name":"ml-translate-text","arguments":{"text":"hello","targetLanguage":"es"}}` | Text translated | [ ] |
+
+### ML API Behaviour Checks (Firefox 134+)
+
+These checks cover (1) one-engine-per-extension behaviour, (2) first-run downloads and fallback behaviour, and (3) entity-type support.
+
+| # | Check | Test Steps | Expected Result | Verified |
+|---|-------|------------|-----------------|----------|
+| M1 | First-run model download completes with extended timeout | In a fresh extension session with `trialML` granted, call `ml-translate-text` with `{"text":"hello","targetLanguage":"es"}` | Request does not time out while the translation model downloads (roughly 0.6–0.95 GB quantized); translation result returns once download finishes | [ ] |
+| M2 | Second ML task in same session falls back gracefully | In the same session after M1 (or after any other ML tool has run), call a different ML tool, e.g. `ml-classify-text` | No repeated errors; request returns a heuristic result and succeeds until the extension reloads (or the engine is evicted) | [ ] |
+| M3 | Classify honors caller categories | Call `ml-classify-text` with `{"text":"This is a technical article","categories":["technology","sports"]}` | Result contains only categories from the request (no category outside the request) | [ ] |
+| M4 | Translate honors 2-letter language codes | Call `ml-translate-text` with `{"text":"hello","targetLanguage":"es","sourceLanguage":"en"}` | Request accepted with 2-letter m2m100 codes and returns translated text | [ ] |
+| M5 | Fallback when trial ML is unavailable | Test on Firefox without `browser.trial.ml`, or with the optional `trialML` permission not granted, then call any `ml-*` tool | No options page opens; heuristic result is returned | [ ] |
+| M6 | Entity types with ML engine active | With an ML engine active (e.g. after another ML tool in the same session), call `ml-extract-entities` with `{"text":"Email a@b.com on 2026-01-01","entityTypes":["date","email"]}` | Request succeeds with an empty `entities` list (the ML model only emits person, location, organization, miscellaneous); `date`/`email` appear only via heuristic fallback when ML is unavailable | [ ] |
 
 ### Keyboard Shortcuts (2 tools)
 

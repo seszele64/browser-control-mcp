@@ -21,7 +21,7 @@ This change adds 57 new MCP tools across 12 priority categories, implementing Fi
 - `keyboard-shortcuts`: Custom keyboard shortcut registration and management (register-keyboard-shortcut, list-registered-shortcuts)
 - `advanced-tab-control`: Tab lifecycle and state management (discard-tab, reload-tab, duplicate-tab, set-tab-zoom, get-tab-zoom, mute-tab, unmute-tab, navigate-tab-back, navigate-tab-forward, print-tab, select-multiple-tabs)
 - `window-management`: Browser window operations (create-window, get-window-list, update-window, close-window, move-tab-to-window)
-- `ml-api`: Firefox 133+ on-device ML capabilities (summarize-page, classify-text, answer-question, extract-entities, translate-text)
+- `ml-api`: Firefox 134+ on-device ML capabilities (summarize-page, classify-text, answer-question, extract-entities, translate-text)
 - `network-monitoring`: HTTP request/response tracking (start-network-monitoring, stop-network-monitoring, get-network-logs, clear-network-logs)
 - `scheduled-tasks`: Alarm-based task scheduling (create-scheduled-task, list-scheduled-tasks, cancel-scheduled-task)
 - `storage-data`: Extension storage management (get-storage-data, set-storage-data)

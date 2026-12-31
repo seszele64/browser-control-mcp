@@ -2,7 +2,7 @@
 
 ## Overview
 
-This capability enables on-device machine learning operations using Firefox 133+ ML API. It provides 5 tools for summarizing pages, classifying text, answering questions, extracting entities, and translating text.
+This capability enables on-device machine learning operations using Firefox 134+ ML API. It provides 5 tools for summarizing pages, classifying text, answering questions, extracting entities, and translating text.
 
 ## ADDED Requirements
 
@@ -16,10 +16,10 @@ The system SHALL allow generating a summary of page content using Firefox's on-d
 
 #### Scenario: Summarize with max length
 - **WHEN** the user provides a maxLength parameter
-- **THEN** the system SHALL limit the summary to approximately that many words
+- **THEN** the system SHALL limit the summary to that many characters, keeping whole sentences while they fit and truncating the final sentence if it would exceed the limit
 
 #### Scenario: ML API not available
-- **WHEN** the user attempts to use ML features on Firefox version below 133
+- **WHEN** the user attempts to use ML features on Firefox version below 134
 - **THEN** the system SHALL return an error indicating ML is not available
 
 ---
@@ -54,15 +54,19 @@ The system SHALL allow answering questions based on provided context using local
 
 ### Requirement: extract-entities
 
-The system SHALL allow extracting named entities from text using local ML.
+The system SHALL allow extracting named entities from text using local ML. The ML token-classification model emits only `person`, `location`, `organization`, and `miscellaneous` (`PER`/`LOC`/`ORG`/`MISC`); `date` and `email` are recognized only by the heuristic fallback when ML is unavailable.
 
 #### Scenario: Extract entities successfully
 - **WHEN** the user provides text and optional entity types
 - **THEN** the system SHALL return extracted entities with type and confidence
 
 #### Scenario: Extract specific entity types
-- **WHEN** the user specifies entity types (person, location, organization)
+- **WHEN** the user specifies entity types (person, location, organization, miscellaneous)
 - **THEN** the system SHALL only return those types
+
+#### Scenario: Unsupported entity types with ML active
+- **WHEN** the user requests only entity types unsupported by the ML model (date, email) while an ML engine is active
+- **THEN** the system SHALL return an empty entities list (date/email come from the heuristic fallback only when ML is unavailable)
 
 ---
 

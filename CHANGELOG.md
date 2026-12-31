@@ -93,7 +93,7 @@ This release introduces 65 new MCP browser automation tools across 13 categories
 - `get-storage-data` - Get localStorage/sessionStorage data
 - `set-storage-data` - Set localStorage/sessionStorage data
 
-#### ML API - Firefox 133+ (5 tools)
+#### ML API - Firefox 134+ (5 tools)
 
 - `ml-summarize-page` - Use Firefox's built-in ML to summarize page content
 - `ml-classify-text` - Classify text using Firefox ML API

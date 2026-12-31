@@ -28,7 +28,7 @@ The MCP server provides **65 browser automation tools** organized into categorie
 - **Storage**: Get/set extension storage data
 
 ### AI & Automation (9 tools)
-- **ML API (Firefox 133+)**: Summarize page, classify text, answer questions, extract entities, translate
+- **ML API (Firefox 134+)**: Summarize page, classify text, answer questions, extract entities, translate
 - **Keyboard Shortcuts**: Register shortcuts, list shortcuts
 - **Scheduled Tasks**: Create, list, cancel scheduled tasks
 - **Network Monitoring**: Start/stop monitoring, get/clear logs
@@ -131,15 +131,15 @@ The MCP server provides **65 browser automation tools** organized into categorie
 | get-storage-data | Get extension storage data | storage |
 | set-storage-data | Set extension storage data | storage |
 
-### AI & Automation (Firefox 133+)
+### AI & Automation (Firefox 134+)
 
 | Tool | Description | Permission |
 |------|-------------|------------|
-| ml-summarize-page | Summarize page content using local AI | activeTab |
-| ml-classify-text | Classify text into categories | activeTab |
-| ml-answer-question | Answer questions based on context | activeTab |
-| ml-extract-entities | Extract named entities from text | activeTab |
-| ml-translate-text | Translate text to another language | activeTab |
+| ml-summarize-page | Summarize page content using local AI | tabs, trialML |
+| ml-classify-text | Classify text into categories | trialML |
+| ml-answer-question | Answer questions based on context | trialML |
+| ml-extract-entities | Extract named entities from text | trialML |
+| ml-translate-text | Translate text to another language | trialML |
 | register-keyboard-shortcut | Register a global keyboard shortcut | commands |
 | list-registered-shortcuts | List all registered shortcuts | commands |
 | create-scheduled-task | Create a scheduled task | alarms |
@@ -149,6 +149,14 @@ The MCP server provides **65 browser automation tools** organized into categorie
 | stop-network-monitoring | Stop network monitoring | webRequest, tabs |
 | get-network-logs | Get captured network logs | webRequest, tabs |
 | clear-network-logs | Clear network logs | webRequest, tabs |
+
+#### ML API notes (Firefox 134+)
+
+- **One engine per extension**: Firefox `trial.ml` allows only one ML engine per extension at a time and exposes no delete or task-switch API. Only the first ML task used in an extension session gets ML results; using a different ML tool in the same session falls back to heuristics until the extension reloads (or the engine is evicted).
+- **Tasks and models**: `ml-classify-text` uses the `zero-shot-classification` task so caller-supplied `categories` are honored. `ml-translate-text` creates the translation engine with `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`) and accepts 2-letter m2m100 language codes.
+- **Entity extraction**: The ML token-classification model emits only `person`, `location`, `organization`, and `miscellaneous` (`PER`/`LOC`/`ORG`/`MISC`). `date` and `email` are recognized only by the heuristic fallback when ML is unavailable; with an ML engine active, requesting only unsupported entity types (e.g. `["date"]` or `["email"]`) returns an empty `entities` list.
+- **First-run downloads**: First use downloads model files (the quantized `m2m100` model is roughly 0.6–0.95 GB) and may take minutes. ML (`ml-*`) MCP requests use an extended timeout to allow the first download, while other requests keep the short timeout.
+- **Experimental**: The Firefox `trial.ml` / `trialML` API is experimental and may change or be removed in future Firefox versions.
 
 ## Comparison to web automation MCP servers
 
@@ -179,7 +187,7 @@ The extension requires specific Firefox permissions based on the tools you want 
 - **storage**: Extension storage access
 - **alarms**: Scheduled tasks
 - **webRequest** / **webRequestBlocking**: Network monitoring
-- **trialML** (optional): On-device AI/ML features (summarize, classify, answer, entities, translate)
+- **trialML** (optional, Firefox 134+): On-device AI/ML features (summarize, classify, answer, entities, translate); falls back to heuristic text analysis if not granted or unavailable
 - **find** (optional): Find and highlight text in tabs
 - **\*://\*/\*** (optional): Access to all websites
 
