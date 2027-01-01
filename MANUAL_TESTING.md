@@ -1199,14 +1199,16 @@ These checks cover (1) one-engine-per-extension behaviour, (2) first-run downloa
 | M3 | Classify honors caller categories | Call `ml-classify-text` with `{"text":"This is a technical article","categories":["technology","sports"]}` | Result contains only categories from the request (no category outside the request) | [ ] |
 | M4 | Translate honors 2-letter language codes | Call `ml-translate-text` with `{"text":"hello","targetLanguage":"es","sourceLanguage":"en"}` | Request accepted with 2-letter m2m100 codes and returns translated text | [ ] |
 | M5 | Fallback when trial ML is unavailable | Test on Firefox without `browser.trial.ml`, or with the optional `trialML` permission not granted, then call any `ml-*` tool | No options page opens; heuristic result is returned | [ ] |
-| M6 | Entity types with ML engine active | With an ML engine active (e.g. after another ML tool in the same session), call `ml-extract-entities` with `{"text":"Email a@b.com on 2026-01-01","entityTypes":["date","email"]}` | Request succeeds with an empty `entities` list (the ML model only emits person, location, organization, miscellaneous); `date`/`email` appear only via heuristic fallback when ML is unavailable | [ ] |
+| M6 | Entity types with ML engine active | Start a fresh/reloaded extension session, then invoke `ml-extract-entities` FIRST with `{"text":"Email a@b.com on 2026-01-01","entityTypes":["date","email"]}` | Request succeeds with an empty `entities` list from the ML path (the ML model only emits person, location, organization, miscellaneous; `date`/`email` appear only via heuristic fallback when ML is unavailable). Note: if another ML task already ran in the session, the one-engine limit makes `ensureTrialMlEngine("token-classification")` return null and the heuristic fallback may return date/email entities instead | [ ] |
 
 ### Keyboard Shortcuts (2 tools)
 
 | # | Tool | Test Command | Expected Result | Verified |
 |---|------|-------------|-----------------|----------|
-| 57 | register-keyboard-shortcut | `{"name":"register-keyboard-shortcut","arguments":{"name":"test","shortcut":"Ctrl+Shift+T"}}` | Shortcut registered | [ ] |
-| 58 | list-registered-shortcuts | `{"name":"list-registered-shortcuts","arguments":{}}` | Returns shortcuts | [ ] |
+| 57 | register-keyboard-shortcut | `{"name":"register-keyboard-shortcut","arguments":{"name":"test","shortcut":"Ctrl+Shift+T"}}` | Success text reports caller name `test` and normalized shortcut, registered in one of the 5 manifest slots (`shortcut-1`…`shortcut-5`). Registering a 6th shortcut (or a duplicate name / conflicting shortcut) fails with an MCP error result with the reason | [ ] |
+| 58 | list-registered-shortcuts | `{"name":"list-registered-shortcuts","arguments":{}}` | MCP text lines list only actually registered shortcuts (includes `test: Ctrl+Shift+T`; no description segment when empty; no placeholder manifest commands) | [ ] |
+
+**Shortcut activation check:** After registering, press the shortcut (`Ctrl+Shift+T`) and confirm the extension console logs the activation with its caller name and slot. There is no MCP callback/event parameter in this version.
 
 ### Scheduled Tasks (3 tools)
 

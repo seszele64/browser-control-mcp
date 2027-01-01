@@ -365,7 +365,13 @@ export class BrowserAPI {
     name: string,
     shortcut: string,
     description?: string
-  ): Promise<{ success: boolean }> {
+  ): Promise<{
+    success: boolean;
+    name: string;
+    shortcut: string;
+    error?: string;
+    note?: string;
+  }> {
     const correlationId = this.sendMessageToExtension({
       cmd: "register-keyboard-shortcut",
       name,
@@ -373,10 +379,27 @@ export class BrowserAPI {
       description,
     });
     const message = await this.waitForResponse(correlationId, "register-keyboard-shortcut-result");
-    return { success: message.success };
+    const result: {
+      success: boolean;
+      name: string;
+      shortcut: string;
+      error?: string;
+      note?: string;
+    } = {
+      success: message.success,
+      name: message.name ?? name,
+      shortcut: message.shortcut ?? shortcut,
+    };
+    if (message.error !== undefined) {
+      result.error = message.error;
+    }
+    if (message.note !== undefined) {
+      result.note = message.note;
+    }
+    return result;
   }
 
-  async listRegisteredShortcuts(): Promise<{ name: string; shortcut: string; description?: string }[]> {
+  async listRegisteredShortcuts(): Promise<{ name: string; shortcut: string; description: string }[]> {
     const correlationId = this.sendMessageToExtension({
       cmd: "list-registered-shortcuts",
     });

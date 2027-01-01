@@ -81,7 +81,7 @@ interface ExtensionMessageBase {
 | Priority | Category | # Tools | Key APIs |
 |----------|----------|---------|----------|
 | 1 | Scripting API | 8 | `tabs.executeScript`, `scripting` |
-| 2 | Keyboard Shortcuts | 2 | `commands` |
+| 2 | Keyboard Shortcuts | 2 | `commands` manifest key (not a permission) |
 | 3 | Advanced Tab Control | 12 | `tabs` (discard, reload, duplicate, zoom, mute, navigate, print) |
 | 4 | Window Management | 5 | `windows` |
 | 5 | ML API | 5 | `trialML` (Firefox 134+) |
@@ -584,12 +584,12 @@ Simulate keyboard key presses and combinations.
 
 ### Tool: register-keyboard-shortcut
 
-Register a custom keyboard shortcut that triggers a callback.
+Register a custom keyboard shortcut using an available manifest command slot. The extension reserves five manifest slots (`shortcut-1`…`shortcut-5`); at most 5 shortcuts can be active at once, and registration fails when slots are full, the name is duplicate, or the shortcut conflicts. The MCP text result reports success, the caller name, and the normalized shortcut; failures return an MCP error result with the reason. Pressing a registered shortcut logs its caller name and slot in the extension console; there is no MCP callback or event parameter in this version.
 
 ```json
 {
   "name": "register-keyboard-shortcut",
-  "description": "Register a custom keyboard shortcut with an associated action",
+  "description": "Register a custom keyboard shortcut bound to an available manifest command slot",
   "parameters": {
     "name": {
       "type": "string",
@@ -608,12 +608,8 @@ Register a custom keyboard shortcut that triggers a callback.
     }
   },
   "returns": {
-    "type": "object",
-    "properties": {
-      "success": { "type": "boolean" },
-      "shortcutName": { "type": "string" },
-      "registeredShortcut": { "type": "string" }
-    }
+    "type": "string",
+    "description": "MCP text result reporting success, the caller name, and the normalized shortcut; failures return an MCP error result with the reason"
   },
   "example": {
     "name": "quick-screenshot",
@@ -623,9 +619,10 @@ Register a custom keyboard shortcut that triggers a callback.
   "errors": [
     "Shortcut already exists: This shortcut is already registered",
     "Invalid shortcut: The shortcut format is invalid",
-    "Conflict: Shortcut conflicts with browser or other extension"
+    "Conflict: Shortcut conflicts with browser or other extension",
+    "Slots full: All 5 manifest shortcut slots are in use"
   ],
-  "permissions": ["commands"]
+  "permissions": []
 }
 ```
 
@@ -633,7 +630,7 @@ Register a custom keyboard shortcut that triggers a callback.
 
 ### Tool: list-registered-shortcuts
 
-List all registered keyboard shortcuts.
+List all registered keyboard shortcuts. The MCP text result lists only shortcuts actually registered to a manifest slot (no placeholder manifest commands).
 
 ```json
 {
@@ -641,24 +638,12 @@ List all registered keyboard shortcuts.
   "description": "Get a list of all registered keyboard shortcuts",
   "parameters": {},
   "returns": {
-    "type": "object",
-    "properties": {
-      "shortcuts": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "name": { "type": "string" },
-            "shortcut": { "type": "string" },
-            "description": { "type": "string" }
-          }
-        }
-      }
-    }
+    "type": "string",
+    "description": "MCP text lines with name, shortcut, and description for each shortcut actually registered to a manifest slot (no placeholder manifest commands)"
   },
   "example": {},
   "errors": [],
-  "permissions": ["commands"]
+  "permissions": []
 }
 ```
 
@@ -1393,7 +1378,7 @@ Generate a summary of the current page content using local ML.
       "type": "number",
       "required": false,
       "default": 500,
-      "description": "Maximum length of summary in characters (10-500, default: 500); whole sentences are kept while they fit, and the final sentence is truncated if it would exceed the limit"
+      "description": "Maximum length of summary in characters (10-500, default: 500); whole sentences are kept while they fit, a sentence that would overflow is dropped, and only a first sentence longer than the limit is hard-truncated to maxLength characters"
     }
   },
   "returns": {
@@ -1579,12 +1564,12 @@ Translate text between languages using local ML.
     "sourceLanguage": {
       "type": "string",
       "required": false,
-      "description": "Source language code (auto-detect if not specified)"
+      "description": "Source language code (2-letter m2m100 code, accepted case-insensitively; omit this field for auto-detect)"
     },
     "targetLanguage": {
       "type": "string",
       "required": true,
-      "description": "Target language code (e.g., 'en', 'es', 'fr', 'de')"
+      "description": "Target language code (2-letter m2m100 code, accepted case-insensitively and normalized to lowercase; e.g., 'en', 'es', 'fr', 'de')"
     }
   },
   "returns": {
@@ -2970,7 +2955,7 @@ Extract all tables from a page.
 | Category | Required Permissions |
 |----------|---------------------|
 | Scripting API | `scripting`, `tabs`, host permissions |
-| Keyboard Shortcuts | `commands` |
+| Keyboard Shortcuts | None (`commands` is a top-level manifest key, not a permission) |
 | Advanced Tab Control | `tabs`, `zoom` |
 | Window Management | `windows`, `tabs` |
 | ML API | `trialML` (optional); `tabs` for summarize-page |

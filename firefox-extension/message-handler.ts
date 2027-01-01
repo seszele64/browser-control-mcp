@@ -31,6 +31,31 @@ type TrialMlApi = {
   runEngine: (request: TrialMlRequest) => Promise<unknown>;
 };
 
+/** Engine handle carrying the state token owned when the engine was resolved. */
+type TrialMlEngineHandle = {
+  api: TrialMlApi;
+  token: symbol;
+};
+
+/** Manifest command names available for dynamically registered shortcuts. */
+const SHORTCUT_SLOTS = [
+  "shortcut-1",
+  "shortcut-2",
+  "shortcut-3",
+  "shortcut-4",
+  "shortcut-5",
+] as const;
+
+/** Storage entry for a registered keyboard shortcut. */
+type StoredShortcutEntry = {
+  shortcut: string;
+  description: string;
+  registeredAt?: number;
+  slot?: string;
+  /** Legacy entries from before manifest slots were used. */
+  pending?: boolean;
+};
+
 export class MessageHandler {
   private client: WebsocketClient;
 
@@ -48,6 +73,13 @@ export class MessageHandler {
   // Used to recover the cached engine task if a later `createEngine` reports
   // "Engine already created" (one engine per extension cannot be replaced).
   private trialMlRecoverableTask: string | null = null;
+  // Ownership token for the current engine state. Requests capture it in an
+  // engine handle so a stale `runEngine` rejection cannot clear newer state.
+  private trialMlEngineToken: symbol | null = null;
+
+  // Serializes keyboard shortcut registration so slot allocation and storage
+  // updates cannot interleave between concurrent requests.
+  private shortcutRegistrationQueue: Promise<void> = Promise.resolve();
   
   // Network monitoring sessions
   private activeMonitoringSessions: Map<string, {
@@ -68,6 +100,15 @@ export class MessageHandler {
     browser.alarms.onAlarm.addListener((alarm) => {
       this.handleAlarmFired(alarm.name);
     });
+
+    // Set up command listener for registered keyboard shortcuts
+    if (typeof browser.commands?.onCommand?.addListener === "function") {
+      browser.commands.onCommand.addListener((command) => {
+        this.handleKeyboardShortcutCommand(command).catch((error) => {
+          console.error("Failed to handle keyboard shortcut command:", error);
+        });
+      });
+    }
   }
 
   public async handleDecodedMessage(req: ServerMessageRequest): Promise<void> {
@@ -622,6 +663,13 @@ export class MessageHandler {
     }
   }
 
+  private getTrialMlEngineHandle(trialMl: TrialMlApi): TrialMlEngineHandle {
+    if (!this.trialMlEngineToken) {
+      this.trialMlEngineToken = Symbol("trialMlEngine");
+    }
+    return { api: trialMl, token: this.trialMlEngineToken };
+  }
+
   /**
    * Ensure a trial ML engine exists for the given task.
    *
@@ -629,15 +677,15 @@ export class MessageHandler {
    * the engine is stored inside the API, and creating another engine while one
    * exists throws "Engine already created". There is one engine per extension
    * and no API to delete or switch it, so a request for a different task than
-   * the cached one is refused without calling `createEngine`. Returns the
-   * `trial.ml` API when an engine for `taskName` is ready, or null when ML is
+   * the cached one is refused without calling `createEngine`. Returns an engine
+   * handle when an engine for `taskName` is ready, or null when ML is
    * unavailable, not permitted, a different task owns the engine, or engine
    * creation failed.
    */
   private async ensureTrialMlEngine(
     taskName: string,
     createOptions?: TrialMlEngineOptions
-  ): Promise<TrialMlApi | null> {
+  ): Promise<TrialMlEngineHandle | null> {
     const trialMl = this.getTrialMlApi();
     if (!trialMl) {
       return null;
@@ -646,7 +694,7 @@ export class MessageHandler {
       return null;
     }
     if (this.trialMlEngineTask === taskName) {
-      return trialMl;
+      return this.getTrialMlEngineHandle(trialMl);
     }
     if (this.trialMlEngineTask !== null) {
       // One engine per extension; the cached engine cannot be replaced.
@@ -664,7 +712,9 @@ export class MessageHandler {
       } catch {
         return null;
       }
-      return this.trialMlEngineTask === taskName ? trialMl : null;
+      return this.trialMlEngineTask === taskName
+        ? this.getTrialMlEngineHandle(trialMl)
+        : null;
     }
 
     const createPromise = (async () => {
@@ -673,6 +723,7 @@ export class MessageHandler {
         this.trialMlEngineTask = taskName;
         this.trialMlEngineMismatchTask = null;
         this.trialMlRecoverableTask = null;
+        this.trialMlEngineToken = Symbol("trialMlEngine");
       } catch (error) {
         const message =
           error instanceof Error ? error.message : String(error);
@@ -683,6 +734,7 @@ export class MessageHandler {
           this.trialMlEngineTask = recoveredTask;
           this.trialMlEngineMismatchTask = null;
           this.trialMlRecoverableTask = null;
+          this.trialMlEngineToken = Symbol("trialMlEngine");
           if (recoveredTask !== taskName) {
             console.warn(
               `trial ML engine still exists for '${recoveredTask}'; cannot create '${taskName}'.`
@@ -699,7 +751,9 @@ export class MessageHandler {
     this.trialMlEnginePromise = createPromise;
     try {
       await createPromise;
-      return this.trialMlEngineTask === taskName ? trialMl : null;
+      return this.trialMlEngineTask === taskName
+        ? this.getTrialMlEngineHandle(trialMl)
+        : null;
     } finally {
       if (this.trialMlEnginePromise === createPromise) {
         this.trialMlEnginePromise = null;
@@ -711,24 +765,26 @@ export class MessageHandler {
    * Run a request against the trial ML engine. Any rejection is logged and
    * resets the cached engine state (the engine may have been evicted/failed),
    * returning null so callers can fall back to heuristics without throwing.
+   * State is only cleared when the handle's token still owns current state, so
+   * a stale rejection cannot clobber a newer engine or in-flight creation.
    */
   private async runTrialMlEngine(
+    handle: TrialMlEngineHandle,
     request: TrialMlRequest
   ): Promise<unknown | null> {
-    const trialMl = this.getTrialMlApi();
-    if (!trialMl) {
-      return null;
-    }
     try {
-      return await trialMl.runEngine(request);
+      return await handle.api.runEngine(request);
     } catch (error) {
       console.error("trial ML runEngine failed, using fallback:", error);
-      if (this.trialMlEngineTask !== null) {
-        this.trialMlRecoverableTask = this.trialMlEngineTask;
+      if (this.trialMlEngineToken === handle.token) {
+        if (this.trialMlEngineTask !== null) {
+          this.trialMlRecoverableTask = this.trialMlEngineTask;
+        }
+        this.trialMlEngineTask = null;
+        this.trialMlEnginePromise = null;
+        this.trialMlEngineMismatchTask = null;
+        this.trialMlEngineToken = null;
       }
-      this.trialMlEngineTask = null;
-      this.trialMlEnginePromise = null;
-      this.trialMlEngineMismatchTask = null;
       return null;
     }
   }
@@ -890,7 +946,7 @@ export class MessageHandler {
     entityTypes?: string[]
   ): Array<{ text: string; type: string; confidence?: number }> | null {
     const requestedTypes =
-      entityTypes && entityTypes.length > 0
+      entityTypes !== undefined
         ? entityTypes.map((t) => this.canonicalizeEntityType(t))
         : null;
     const entities: Array<{ text: string; type: string; confidence?: number }> =
@@ -936,9 +992,17 @@ export class MessageHandler {
       }
       const type = this.canonicalizeEntityType(rawType);
       // A token beginning with B-, S-, U-, or SU- starts a new entity even when
-      // the canonical type matches the previous one (currentType is empty then).
+      // the canonical type matches the previous one. A bare (unprefixed)
+      // entry, as emitted by aggregated `entity_group`, is a complete entity
+      // by itself unless it is a WordPiece continuation.
+      const hasBioPrefix = /^(?:(?:SU|[BIESU])-)+/i.test(rawType);
       const startsNewEntity = /^(?:SU|[BSU])-/i.test(rawType);
-      if (currentType !== "" && (type !== currentType || startsNewEntity)) {
+      const isWordPieceContinuation = word.startsWith("##");
+      const isBareEntity = !hasBioPrefix && !isWordPieceContinuation;
+      if (
+        currentType !== "" &&
+        (type !== currentType || startsNewEntity || isBareEntity)
+      ) {
         flushEntity();
       }
       currentType = type;
@@ -1683,67 +1747,148 @@ export class MessageHandler {
     return normalizedParts.join("+");
   }
 
+  private enqueueShortcutRegistration<T>(
+    operation: () => Promise<T>
+  ): Promise<T> {
+    const result = this.shortcutRegistrationQueue.then(operation, operation);
+    // Keep the queue alive after failures so a rejected registration cannot
+    // wedge subsequent calls.
+    this.shortcutRegistrationQueue = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
+  }
+
   private async registerKeyboardShortcut(
     correlationId: string,
     name: string,
     shortcut: string,
     description?: string
   ): Promise<void> {
-    // Validate shortcut format
-    if (!this.isValidShortcutFormat(shortcut)) {
-      throw new Error(
-        `Invalid shortcut format: '${shortcut}'. Valid examples: 'Ctrl+Shift+Y', 'Alt+PageUp', 'F12', 'Space'`
-      );
-    }
+    return this.enqueueShortcutRegistration(async () => {
+      // Validate shortcut format
+      if (!this.isValidShortcutFormat(shortcut)) {
+        throw new Error(
+          `Invalid shortcut format: '${shortcut}'. Valid examples: 'Ctrl+Shift+Y', 'Alt+PageUp', 'F12', 'Space'`
+        );
+      }
 
-    // Normalize the shortcut to Firefox's expected format
-    const normalizedShortcut = this.normalizeShortcut(shortcut);
+      // Normalize the shortcut to Firefox's expected format
+      const normalizedShortcut = this.normalizeShortcut(shortcut);
 
-    // Check for duplicate shortcut name in storage
-    const storage = await browser.storage.local.get("registeredShortcuts");
-    const registeredShortcuts = storage.registeredShortcuts || {};
-
-    if (registeredShortcuts[name]) {
-      throw new Error(`Shortcut with name '${name}' already exists. Use a different name or unregister first.`);
-    }
-
-    // Check for shortcut conflict (same shortcut already used by another command)
-    const existingCommands = await browser.commands.getAll();
-    const conflict = existingCommands.find(
-      cmd => cmd.shortcut && cmd.shortcut.toLowerCase() === normalizedShortcut.toLowerCase() && cmd.name !== name
-    );
-
-    if (conflict) {
-      throw new Error(
-        `Shortcut '${normalizedShortcut}' is already in use by command '${conflict.name}'. Use a different shortcut.`
-      );
-    }
-
-    // Firefox limitation: browser.commands.update can only modify shortcuts
-    // that are already defined in manifest.json
-    // For dynamic shortcuts, we track them in storage as "active" shortcuts
-    // The actual keyboard shortcut must be pre-defined in the manifest
-    
-    try {
-      // Try to update the command (works only if already defined in manifest)
-      await browser.commands.update({
-        name: name,
-        shortcut: normalizedShortcut,
-        description: description
-      });
-      
-      // Store in extension storage for persistence tracking
+      // Read registered shortcuts from storage
       const storage = await browser.storage.local.get("registeredShortcuts");
-      const registeredShortcuts = storage.registeredShortcuts || {};
-      
-      registeredShortcuts[name] = {
-        shortcut: normalizedShortcut,
-        description: description || "",
-        registeredAt: Date.now()
-      };
-      
-      await browser.storage.local.set({ registeredShortcuts });
-      
+      const registeredShortcuts: Record<string, StoredShortcutEntry> =
+        storage.registeredShortcuts || {};
+
+      // Any entry that already owns a manifest slot blocks duplicate names,
+      // regardless of `pending`. Legacy pending entries without a slot are
+      // replaceable by a new registration.
+      const existingEntry = registeredShortcuts[name];
+      if (existingEntry && existingEntry.slot) {
+        throw new Error(
+          `Shortcut with name '${name}' already exists. Use a different name, or delete the stored shortcut entry before registering again.`
+        );
+      }
+
+      // Determine which manifest slots are already assigned
+      const usedSlots = new Set(
+        Object.values(registeredShortcuts)
+          .map((info) => info?.slot)
+          .filter(
+            (slot): slot is string =>
+              typeof slot === "string" &&
+              (SHORTCUT_SLOTS as readonly string[]).includes(slot)
+          )
+      );
+      const slot = SHORTCUT_SLOTS.find((candidate) => !usedSlots.has(candidate));
+      if (!slot) {
+        await this.client.sendResourceToServer({
+          resource: "register-keyboard-shortcut-result",
+          correlationId,
+          name,
+          shortcut: normalizedShortcut,
+          success: false,
+          error: `No keyboard shortcut slots available: all manifest slots (${SHORTCUT_SLOTS[0]} to ${SHORTCUT_SLOTS[SHORTCUT_SLOTS.length - 1]}) are in use. Delete a stored shortcut entry to free a slot before registering a new one.`,
+        });
+        return;
+      }
+
+      // Check for shortcut conflict (same shortcut already used by another command)
+      const existingCommands = await browser.commands.getAll();
+      const conflict = existingCommands.find(
+        (cmd) =>
+          cmd.shortcut &&
+          cmd.shortcut.toLowerCase() === normalizedShortcut.toLowerCase() &&
+          cmd.name !== name &&
+          cmd.name !== slot
+      );
+
+      if (conflict) {
+        throw new Error(
+          `Shortcut '${normalizedShortcut}' is already in use by command '${conflict.name}'. Use a different shortcut.`
+        );
+      }
+
+      // Firefox only updates commands predefined in manifest.json. Assign a free
+      // manifest slot (shortcut-1 .. shortcut-5) and map the caller's name to it.
+      try {
+        await browser.commands.update({
+          name: slot,
+          shortcut: normalizedShortcut,
+          description: description
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await this.client.sendResourceToServer({
+          resource: "register-keyboard-shortcut-result",
+          correlationId,
+          name,
+          shortcut: normalizedShortcut,
+          success: false,
+          error: `Could not register shortcut '${normalizedShortcut}' on manifest slot '${slot}': ${message}`,
+        });
+        return;
+      }
+
+      // Store the caller name -> slot mapping for persistence and dispatch
+      try {
+        const storage = await browser.storage.local.get("registeredShortcuts");
+        const updatedShortcuts: Record<string, StoredShortcutEntry> =
+          storage.registeredShortcuts || {};
+
+        updatedShortcuts[name] = {
+          shortcut: normalizedShortcut,
+          description: description || "",
+          registeredAt: Date.now(),
+          slot
+        };
+
+        await browser.storage.local.set({ registeredShortcuts: updatedShortcuts });
+      } catch (error) {
+        // Storage write failed after the command was bound: roll the slot back
+        // so it is not left orphaned without a stored entry.
+        try {
+          await browser.commands.update({ name: slot, shortcut: "" });
+        } catch (rollbackError) {
+          console.error(
+            `Failed to roll back keyboard shortcut slot '${slot}':`,
+            rollbackError
+          );
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        await this.client.sendResourceToServer({
+          resource: "register-keyboard-shortcut-result",
+          correlationId,
+          name,
+          shortcut: normalizedShortcut,
+          success: false,
+          error: `Could not register shortcut '${normalizedShortcut}' on manifest slot '${slot}': ${message}`,
+        });
+        return;
+      }
+
       await this.client.sendResourceToServer({
         resource: "register-keyboard-shortcut-result",
         correlationId,
@@ -1752,30 +1897,41 @@ export class MessageHandler {
         success: true,
         note: "Shortcut registered. Note: Firefox requires shortcuts to be predefined in manifest.json for full functionality."
       });
-    } catch (error) {
-      // If the command doesn't exist in manifest, we can't dynamically register it
-      // Store it anyway for tracking purposes with a note
+    });
+  }
+
+  /**
+   * Handle a `browser.commands.onCommand` event for a manifest shortcut slot.
+   * Looks up the caller name mapped to that slot in storage; unknown commands
+   * are ignored.
+   */
+  private async handleKeyboardShortcutCommand(command: string): Promise<void> {
+    try {
       const storage = await browser.storage.local.get("registeredShortcuts");
-      const registeredShortcuts = storage.registeredShortcuts || {};
-      
-      registeredShortcuts[name] = {
-        shortcut: normalizedShortcut,
-        description: description || "",
-        registeredAt: Date.now(),
-        pending: true // Mark as pending - requires manifest update
-      };
-      
-      await browser.storage.local.set({ registeredShortcuts });
-      
-      await this.client.sendResourceToServer({
-        resource: "register-keyboard-shortcut-result",
-        correlationId,
-        name,
-        shortcut: normalizedShortcut,
-        success: false,
-        error: `Could not register shortcut '${normalizedShortcut}'. Firefox requires shortcuts to be predefined in manifest.json. The shortcut has been stored for tracking but will not be active until you update the manifest.`,
-        note: "Firefox limitation: Keyboard shortcuts must be defined in manifest.json at install time for full functionality. Dynamic registration via browser.commands.update() only works for shortcuts already defined in the manifest."
-      });
+      const registeredShortcuts: Record<string, StoredShortcutEntry> =
+        storage.registeredShortcuts || {};
+      const match = Object.entries(registeredShortcuts).find(
+        ([, info]) => info && info.slot === command && !info.pending
+      );
+      if (!match) {
+        return;
+      }
+      const [name] = match;
+      console.info(`Keyboard shortcut triggered: ${name} (${command})`);
+      try {
+        await addAuditLogEntry({
+          toolId: "keyboard-shortcut",
+          command: `keyboard-shortcut:${name}`,
+          timestamp: Date.now(),
+        });
+      } catch (error) {
+        console.error(
+          "Failed to add audit log entry for keyboard shortcut:",
+          error
+        );
+      }
+    } catch (error) {
+      console.error("Failed to handle keyboard shortcut command:", error);
     }
   }
 
@@ -1783,29 +1939,37 @@ export class MessageHandler {
     try {
       // Get all commands defined in the extension
       const commands = await browser.commands.getAll();
-      
+
       // Also get our tracked shortcuts from storage
       const storage = await browser.storage.local.get("registeredShortcuts");
-      const registeredShortcuts = storage.registeredShortcuts || {};
-      
-      const shortcuts = commands.map(cmd => ({
-        name: cmd.name || "",
-        shortcut: cmd.shortcut || "",
-        description: cmd.description || ""
-      }));
-      
-      // Add any pending shortcuts from storage that aren't in the commands list
+      const registeredShortcuts: Record<string, StoredShortcutEntry> =
+        storage.registeredShortcuts || {};
+
+      // Only active entries assigned to a manifest slot are registered
+      // shortcuts; unassigned manifest placeholders and legacy pending entries
+      // are excluded.
+      const shortcuts: Array<{
+        name: string;
+        shortcut: string;
+        description: string;
+      }> = [];
       for (const [name, info] of Object.entries(registeredShortcuts)) {
-        const shortcutInfo = info as { shortcut: string; description: string; pending?: boolean };
-        if (!shortcuts.find(s => s.name === name)) {
-          shortcuts.push({
-            name,
-            shortcut: shortcutInfo.shortcut,
-            description: shortcutInfo.description + (shortcutInfo.pending ? " (pending - requires manifest update)" : "")
-          });
+        if (!info || typeof info.slot !== "string" || !info.slot || info.pending) {
+          continue;
         }
+        const command = commands.find((cmd) => cmd.name === info.slot);
+        shortcuts.push({
+          name,
+          shortcut: command?.shortcut || info.shortcut || "",
+          // Prefer the caller's stored description, including an empty string
+          // when the caller omitted it, over the generic manifest description.
+          description:
+            typeof info.description === "string"
+              ? info.description
+              : command?.description || "",
+        });
       }
-      
+
       await this.client.sendResourceToServer({
         resource: "list-registered-shortcuts-result",
         correlationId,
@@ -2386,7 +2550,7 @@ export class MessageHandler {
     // otherwise fall back to simple extraction.
     const trialMl = await this.ensureTrialMlEngine("summarization");
     if (trialMl) {
-      const result = await this.runTrialMlEngine({ args: [pageText] });
+      const result = await this.runTrialMlEngine(trialMl, { args: [pageText] });
       if (result !== null) {
         summary = this.extractTrialMlSummary(result);
         if (summary) {
@@ -2415,22 +2579,67 @@ export class MessageHandler {
   }
 
   /**
-   * Limit a summary to `maxLength` characters. Sentences are segmented with
-   * their original terminators preserved and joined with single spaces (no
-   * punctuation is rewritten or appended). Whole sentences are kept only when
-   * the reconstructed joined text fits the budget; if the first sentence alone
-   * exceeds the budget, the original text is hard-truncated to `maxLength`
-   * characters.
+   * Limit a summary to `maxLength` characters. Text that already fits is
+   * returned unchanged so punctuation (decimals, domains, quotes, ellipses) is
+   * never rewritten. When trimming, sentences split only at real boundaries
+   * (punctuation followed by whitespace, outside quotes) and keep their
+   * original punctuation; kept sentences are joined with single spaces. Whole
+   * sentences are kept only while the joined text fits the budget; if the first
+   * sentence alone exceeds the budget, the original text is hard-truncated to
+   * `maxLength` characters.
    */
   private limitSummaryToMaxLength(text: string, maxLength: number): string {
     const budget = Math.floor(maxLength);
     if (!Number.isFinite(budget) || budget <= 0) {
       return "";
     }
+    if (text.length <= budget) {
+      return text;
+    }
 
-    const sentences = (text.match(/[^.!?]+[.!?]*|[.!?]+/g) ?? [])
-      .map((sentence) => sentence.trim())
-      .filter((sentence) => sentence.length > 0);
+    const sentences: string[] = [];
+    // Quote protection only makes sense when quotes are balanced overall; an
+    // unmatched opening quote would otherwise suppress every later boundary.
+    const straightQuotes = (text.match(/"/g) || []).length;
+    const openCurlyQuotes = (text.match(/\u201c/g) || []).length;
+    const closeCurlyQuotes = (text.match(/\u201d/g) || []).length;
+    const quotesBalanced =
+      straightQuotes % 2 === 0 && openCurlyQuotes === closeCurlyQuotes;
+    let start = 0;
+    let inQuote = false;
+    let i = 0;
+    while (i < text.length) {
+      const ch = text[i];
+      if (quotesBalanced) {
+        if (ch === '"') {
+          inQuote = !inQuote;
+        } else if (ch === "\u201c") {
+          inQuote = true;
+        } else if (ch === "\u201d") {
+          inQuote = false;
+        }
+      }
+      if ((!quotesBalanced || !inQuote) && (ch === "." || ch === "!" || ch === "?")) {
+        let end = i + 1;
+        while (end < text.length && /[.!?]/.test(text[end])) {
+          end++;
+        }
+        if (end < text.length && /\s/.test(text[end])) {
+          const segment = text.slice(start, end).trim();
+          if (segment.length > 0) {
+            sentences.push(segment);
+          }
+          start = end;
+        }
+        i = end;
+        continue;
+      }
+      i++;
+    }
+    const tail = text.slice(start).trim();
+    if (tail.length > 0) {
+      sentences.push(tail);
+    }
 
     const kept: string[] = [];
     for (const sentence of sentences) {
@@ -2462,7 +2671,7 @@ export class MessageHandler {
     // Try to use Firefox trial ML API when available and permitted
     const trialMl = await this.ensureTrialMlEngine("zero-shot-classification");
     if (trialMl) {
-      const mlResults = await this.runTrialMlEngine({
+      const mlResults = await this.runTrialMlEngine(trialMl, {
         args: [text, categories],
       });
       if (mlResults !== null) {
@@ -2545,7 +2754,7 @@ export class MessageHandler {
     const trialMl = await this.ensureTrialMlEngine("question-answering");
     if (trialMl) {
       // Transformers.js question-answering pipeline signature: (question, context)
-      const result = await this.runTrialMlEngine({
+      const result = await this.runTrialMlEngine(trialMl, {
         args: [question, context],
       });
       if (result !== null) {
@@ -2615,7 +2824,7 @@ export class MessageHandler {
     // Try to use Firefox trial ML API when available and permitted
     const trialMl = await this.ensureTrialMlEngine("token-classification");
     if (trialMl) {
-      const result = await this.runTrialMlEngine({ args: [text] });
+      const result = await this.runTrialMlEngine(trialMl, { args: [text] });
       if (result !== null) {
         entities = this.normalizeTrialMlEntities(result, entityTypes);
       }
@@ -2681,16 +2890,19 @@ export class MessageHandler {
     let translatedText: string | null = null;
 
     // m2m100 expects 2-letter language codes. Validate before creating the
-    // engine so invalid codes fall back without touching trial.ml.
+    // engine so invalid codes fall back without touching trial.ml, then
+    // normalize accepted codes to lowercase.
     const languageCode = /^[A-Za-z]{2}$/;
     const normalizedTarget =
       typeof targetLanguage === "string" ? targetLanguage.trim() : "";
     const normalizedSource =
       typeof sourceLanguage === "string" ? sourceLanguage.trim() : undefined;
+    const loweredTarget = normalizedTarget.toLowerCase();
+    const loweredSource = normalizedSource?.toLowerCase();
     const sourceIsAuto =
-      !normalizedSource ||
-      normalizedSource.toLowerCase() === "auto" ||
-      normalizedSource.toLowerCase() === "detect";
+      !loweredSource ||
+      loweredSource === "auto" ||
+      loweredSource === "detect";
     const targetValid = languageCode.test(normalizedTarget);
     const sourceValid =
       sourceIsAuto ||
@@ -2704,11 +2916,11 @@ export class MessageHandler {
         dtype: "q8",
       });
       if (trialMl) {
-        const options: TrialMlRunOptions = { tgt_lang: normalizedTarget };
-        if (!sourceIsAuto && normalizedSource) {
-          options.src_lang = normalizedSource;
+        const options: TrialMlRunOptions = { tgt_lang: loweredTarget };
+        if (!sourceIsAuto && loweredSource) {
+          options.src_lang = loweredSource;
         }
-        const result = await this.runTrialMlEngine({
+        const result = await this.runTrialMlEngine(trialMl, {
           args: [text],
           options,
         });
@@ -2730,8 +2942,8 @@ export class MessageHandler {
       resource: "text-translated",
       correlationId,
       translatedText,
-      sourceLanguage: sourceLanguage || "auto",
-      targetLanguage,
+      sourceLanguage: loweredSource || "auto",
+      targetLanguage: targetValid ? loweredTarget : targetLanguage,
     });
   }
 

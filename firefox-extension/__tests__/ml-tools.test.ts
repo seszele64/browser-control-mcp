@@ -372,6 +372,102 @@ describe("ML tools (Firefox trial ML API)", () => {
       expect(sent.summary).toBe("No punctuation here");
     });
 
+    it("returns an ML summary unchanged when decimals and domains fit within maxLength", async () => {
+      installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest
+          .fn()
+          .mockResolvedValue([
+            { summary_text: "Price is 3.99 at example.com." },
+          ]),
+      });
+
+      await messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-decimal-domain", 100)
+      );
+
+      const sent = sentResource("page-summarized");
+      expect(sent.summary).toBe("Price is 3.99 at example.com.");
+      expect(sent.summary.length).toBeLessThanOrEqual(100);
+    });
+
+    it("preserves ellipsis and question mark in an ML summary that fits within maxLength", async () => {
+      installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest
+          .fn()
+          .mockResolvedValue([{ summary_text: "Wait... really?" }]),
+      });
+
+      await messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-ellipsis", 50)
+      );
+
+      const sent = sentResource("page-summarized");
+      expect(sent.summary).toBe("Wait... really?");
+      expect(sent.summary.length).toBeLessThanOrEqual(50);
+    });
+
+    it("keeps the first sentence intact and drops an overflowing second sentence that contains decimals and domains", async () => {
+      installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest.fn().mockResolvedValue([
+          {
+            summary_text:
+              "Price is 3.99 at example.com. This second sentence is much longer and will not fit.",
+          },
+        ]),
+      });
+
+      await messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-decimal-domain-overflow", 35)
+      );
+
+      const sent = sentResource("page-summarized");
+      expect(sent.summary).toBe("Price is 3.99 at example.com.");
+      expect(sent.summary.length).toBeLessThanOrEqual(35);
+    });
+
+    it("splits at a later sentence boundary despite an unmatched straight quote so the first sentence is kept instead of hard-truncating", async () => {
+      const summaryText =
+        'He said "hello there. This second sentence is much longer and should be dropped.';
+      installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest.fn().mockResolvedValue([{ summary_text: summaryText }]),
+      });
+
+      await messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-unbalanced-quote", 30)
+      );
+
+      const sent = sentResource("page-summarized");
+      expect(sent.summary).toBe('He said "hello there.');
+      expect(sent.summary.length).toBeLessThanOrEqual(30);
+      expect(sent.summary).not.toBe(summaryText.slice(0, 30));
+    });
+
+    it("does not split at periods inside balanced quotes, so a tight budget hard-truncates the original instead of returning the unguarded quote fragment", async () => {
+      const summaryText =
+        'He said "Stop. Go." Then left. Final sentence that overflows the budget.';
+      installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest.fn().mockResolvedValue([{ summary_text: summaryText }]),
+      });
+
+      await messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-balanced-quote", 20)
+      );
+
+      const sent = sentResource("page-summarized");
+      // Quote protection means the quoted periods are not sentence boundaries,
+      // so the whole text is one sentence and the tight budget truncates the
+      // original, preserving the complete quoted sentence.
+      expect(sent.summary).toBe('He said "Stop. Go." ');
+      expect(sent.summary.length).toBe(20);
+      expect(sent.summary).toContain('"Stop. Go."');
+      expect(sent.summary).not.toBe("He said \"Stop.");
+    });
+
     // Requirement 4
     it("does not call createEngine again on a second call for the same task", async () => {
       const ml = installTrialMl({
@@ -705,6 +801,109 @@ describe("ML tools (Firefox trial ML API)", () => {
       ]);
     });
 
+    it("keeps a newer pending createEngine promise when a stale runEngine rejection arrives while it is pending", async () => {
+      let rejectRun1!: (reason?: any) => void;
+      let rejectRun2!: (reason?: any) => void;
+      const run1Promise = new Promise<unknown>((_resolve, reject) => {
+        rejectRun1 = reject;
+      });
+      const run2Promise = new Promise<unknown>((_resolve, reject) => {
+        rejectRun2 = reject;
+      });
+      let resolveCreate2!: () => void;
+      const create2Promise = new Promise<void>((resolve) => {
+        resolveCreate2 = resolve;
+      });
+
+      let runCall = 0;
+      const runEngine = jest.fn().mockImplementation(() => {
+        runCall += 1;
+        if (runCall === 1) {
+          return run1Promise;
+        }
+        if (runCall === 2) {
+          return run2Promise;
+        }
+        return Promise.resolve([{ summary_text: "ML recovered summary." }]);
+      });
+      const ml = installTrialMl({
+        createEngine: jest
+          .fn()
+          .mockResolvedValueOnce(undefined)
+          .mockReturnValueOnce(create2Promise)
+          .mockResolvedValue(undefined),
+        runEngine,
+      });
+
+      const first = messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-stale-a")
+      );
+      const second = messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-stale-b")
+      );
+
+      for (let i = 0; i < 50; i++) {
+        await Promise.resolve();
+      }
+      expect(ml.createEngine).toHaveBeenCalledTimes(1);
+      expect(ml.runEngine).toHaveBeenCalledTimes(2);
+
+      rejectRun1(new Error("first run failed"));
+      await expect(first).resolves.toBeUndefined();
+
+      const third = messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-stale-c")
+      );
+      for (let i = 0; i < 50; i++) {
+        await Promise.resolve();
+      }
+      expect(ml.createEngine).toHaveBeenCalledTimes(2);
+
+      const fourth = messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-stale-d")
+      );
+      for (let i = 0; i < 50; i++) {
+        await Promise.resolve();
+      }
+      expect(ml.createEngine).toHaveBeenCalledTimes(2);
+      expect(ml.runEngine).toHaveBeenCalledTimes(2);
+
+      rejectRun2(new Error("stale run failed"));
+      await expect(second).resolves.toBeUndefined();
+
+      const fifth = messageHandler.handleDecodedMessage(
+        summarizeRequest("corr-stale-e")
+      );
+      for (let i = 0; i < 50; i++) {
+        await Promise.resolve();
+      }
+      expect(ml.createEngine).toHaveBeenCalledTimes(2);
+      expect(ml.runEngine).toHaveBeenCalledTimes(2);
+
+      resolveCreate2();
+      await expect(Promise.all([third, fourth, fifth])).resolves.toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+
+      expect(ml.createEngine).toHaveBeenCalledTimes(2);
+      expect(ml.runEngine).toHaveBeenCalledTimes(5);
+
+      const summaries = (mockClient.sendResourceToServer as jest.Mock).mock.calls
+        .map((args) => args[0])
+        .filter((msg) => msg && msg.resource === "page-summarized");
+      const byCorrelation = new Map(
+        summaries.map((msg: any) => [msg.correlationId, msg.summary])
+      );
+      expect(byCorrelation.get("corr-stale-a")).toBe(PAGE_TEXT);
+      expect(byCorrelation.get("corr-stale-b")).toBe(PAGE_TEXT);
+      expect(byCorrelation.get("corr-stale-c")).toBe("ML recovered summary.");
+      expect(byCorrelation.get("corr-stale-d")).toBe("ML recovered summary.");
+      expect(byCorrelation.get("corr-stale-e")).toBe("ML recovered summary.");
+      expect(browser.tabs.create).not.toHaveBeenCalled();
+    });
+
     it.each<[string, unknown]>([
       ["empty array", []],
       ["object missing summary_text", [{}]],
@@ -884,6 +1083,24 @@ describe("ML tools (Firefox trial ML API)", () => {
       ]);
     });
 
+    it("keeps consecutive aggregated entity_group tokens as separate entities", async () => {
+      installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest.fn().mockResolvedValue([
+          { entity_group: "PER", word: "Alice", score: 0.9 },
+          { entity_group: "PER", word: "Bob", score: 0.8 },
+        ]),
+      });
+
+      await messageHandler.handleDecodedMessage(extractRequest("Alice Bob"));
+
+      const sent = sentResource("entities-extracted");
+      expect(sent.entities).toEqual([
+        { text: "Alice", type: "person", confidence: 0.9 },
+        { text: "Bob", type: "person", confidence: 0.8 },
+      ]);
+    });
+
     it("canonicalizes MISC and SU-prefixed labels to miscellaneous entities", async () => {
       installTrialMl({
         createEngine: jest.fn().mockResolvedValue(undefined),
@@ -937,6 +1154,34 @@ describe("ML tools (Firefox trial ML API)", () => {
       await messageHandler.handleDecodedMessage(
         extractRequest(text, ["organization"])
       );
+
+      const sent = sentResource("entities-extracted");
+      expect(sent.entities).toEqual([]);
+    });
+
+    it("returns an empty list when entityTypes is an empty array on the ML path", async () => {
+      installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest.fn().mockResolvedValue([
+          { entity_group: "PER", word: "Alice", score: 0.99 },
+          { entity_group: "ORG", word: "Acme", score: 0.9 },
+        ]),
+      });
+
+      await messageHandler.handleDecodedMessage(
+        extractRequest("Alice at Acme", [])
+      );
+
+      const sent = sentResource("entities-extracted");
+      expect(sent.entities).toEqual([]);
+    });
+
+    it("returns an empty list when entityTypes is an empty array on the heuristic fallback path", async () => {
+      await expect(
+        messageHandler.handleDecodedMessage(
+          extractRequest("Alice Cooper emailed alice@example.com", [])
+        )
+      ).resolves.toBeUndefined();
 
       const sent = sentResource("entities-extracted");
       expect(sent.entities).toEqual([]);
@@ -1115,6 +1360,50 @@ describe("ML tools (Firefox trial ML API)", () => {
       const sent = sentResource("text-translated");
       expect(sent.translatedText).toBe("Hola");
       expect(sent.targetLanguage).toBe("es");
+    });
+
+    it("lowercases uppercase language codes when building m2m100 options and response fields", async () => {
+      const ml = installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest.fn().mockResolvedValue([{ translation_text: "Hola" }]),
+      });
+
+      await messageHandler.handleDecodedMessage(
+        translateRequest("Hello world", "ES", "EN")
+      );
+
+      expect(ml.createEngine).toHaveBeenCalledTimes(1);
+      expect(ml.runEngine).toHaveBeenCalledTimes(1);
+      expect(ml.runEngine).toHaveBeenCalledWith({
+        args: ["Hello world"],
+        options: { src_lang: "en", tgt_lang: "es" },
+      });
+      const sent = sentResource("text-translated");
+      expect(sent.translatedText).toBe("Hola");
+      expect(sent.targetLanguage).toBe("es");
+      expect(sent.sourceLanguage).toBe("en");
+    });
+
+    it("lowercases an uppercase targetLanguage without source and omits src_lang", async () => {
+      const ml = installTrialMl({
+        createEngine: jest.fn().mockResolvedValue(undefined),
+        runEngine: jest.fn().mockResolvedValue([{ translation_text: "Hola" }]),
+      });
+
+      await messageHandler.handleDecodedMessage(
+        translateRequest("Hello world", "ES")
+      );
+
+      expect(ml.createEngine).toHaveBeenCalledTimes(1);
+      expect(ml.runEngine).toHaveBeenCalledTimes(1);
+      expect(ml.runEngine).toHaveBeenCalledWith({
+        args: ["Hello world"],
+        options: { tgt_lang: "es" },
+      });
+      const sent = sentResource("text-translated");
+      expect(sent.translatedText).toBe("Hola");
+      expect(sent.targetLanguage).toBe("es");
+      expect(sent.sourceLanguage).toBe("auto");
     });
 
     it("falls back without calling the ML API when the trialML permission is unavailable", async () => {

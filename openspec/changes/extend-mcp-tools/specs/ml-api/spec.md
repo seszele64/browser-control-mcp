@@ -16,7 +16,7 @@ The system SHALL allow generating a summary of page content using Firefox's on-d
 
 #### Scenario: Summarize with max length
 - **WHEN** the user provides a maxLength parameter
-- **THEN** the system SHALL limit the summary to that many characters, keeping whole sentences while they fit and truncating the final sentence if it would exceed the limit
+- **THEN** the system SHALL limit the summary to that many characters: whole sentences are kept while they fit, a sentence that would overflow is dropped, and only when the first sentence alone exceeds maxLength is it hard-truncated to maxLength characters
 
 #### Scenario: ML API not available
 - **WHEN** the user attempts to use ML features on Firefox version below 134

@@ -140,8 +140,8 @@ The MCP server provides **65 browser automation tools** organized into categorie
 | ml-answer-question | Answer questions based on context | trialML |
 | ml-extract-entities | Extract named entities from text | trialML |
 | ml-translate-text | Translate text to another language | trialML |
-| register-keyboard-shortcut | Register a global keyboard shortcut | commands |
-| list-registered-shortcuts | List all registered shortcuts | commands |
+| register-keyboard-shortcut | Register a global keyboard shortcut | None (`commands` manifest key) |
+| list-registered-shortcuts | List all registered shortcuts | None (`commands` manifest key) |
 | create-scheduled-task | Create a scheduled task | alarms |
 | list-scheduled-tasks | List all scheduled tasks | alarms |
 | cancel-scheduled-task | Cancel a scheduled task | alarms |
@@ -153,7 +153,7 @@ The MCP server provides **65 browser automation tools** organized into categorie
 #### ML API notes (Firefox 134+)
 
 - **One engine per extension**: Firefox `trial.ml` allows only one ML engine per extension at a time and exposes no delete or task-switch API. Only the first ML task used in an extension session gets ML results; using a different ML tool in the same session falls back to heuristics until the extension reloads (or the engine is evicted).
-- **Tasks and models**: `ml-classify-text` uses the `zero-shot-classification` task so caller-supplied `categories` are honored. `ml-translate-text` creates the translation engine with `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`) and accepts 2-letter m2m100 language codes.
+- **Tasks and models**: `ml-classify-text` uses the `zero-shot-classification` task so caller-supplied `categories` are honored. `ml-translate-text` creates the translation engine with `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`) and accepts 2-letter m2m100 language codes (case-insensitive; omit `sourceLanguage` for auto-detect).
 - **Entity extraction**: The ML token-classification model emits only `person`, `location`, `organization`, and `miscellaneous` (`PER`/`LOC`/`ORG`/`MISC`). `date` and `email` are recognized only by the heuristic fallback when ML is unavailable; with an ML engine active, requesting only unsupported entity types (e.g. `["date"]` or `["email"]`) returns an empty `entities` list.
 - **First-run downloads**: First use downloads model files (the quantized `m2m100` model is roughly 0.6–0.95 GB) and may take minutes. ML (`ml-*`) MCP requests use an extended timeout to allow the first download, while other requests keep the short timeout.
 - **Experimental**: The Firefox `trial.ml` / `trialML` API is experimental and may change or be removed in future Firefox versions.
@@ -191,7 +191,7 @@ The extension requires specific Firefox permissions based on the tools you want 
 - **find** (optional): Find and highlight text in tabs
 - **\*://\*/\*** (optional): Access to all websites
 
-Keyboard shortcuts are declared via the top-level `commands` manifest key.
+Keyboard shortcuts are declared via the top-level `commands` manifest key (not a permission). The extension predefines five manifest slots (`shortcut-1`…`shortcut-5`), which `register-keyboard-shortcut` allocates to caller-supplied names; at most 5 shortcuts can be active at once. Registration fails with an MCP error result when all slots are in use, the name already exists, or the shortcut conflicts with another command; successful registration reports the caller name and normalized shortcut. `list-registered-shortcuts` returns text lines for only shortcuts that are actually registered (no placeholder manifest commands). Pressing a registered shortcut logs its caller name and slot in the extension console; there is no MCP callback or event parameter in this version.
 
 ### Option 1: Install the Firefox and Claude Desktop extensions
 

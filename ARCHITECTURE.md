@@ -165,7 +165,7 @@ firefox-extension/
 - `dist/background.js` (~115KB bundled)
 - `dist/options.js`
 
-**Permissions (13 types):**
+**Permissions (13 types: 10 required, 3 optional):**
 
 | Permission | Purpose |
 |------------|---------|
@@ -173,16 +173,17 @@ firefox-extension/
 | `tabGroups` | Create and manage tab groups |
 | `history` | Read browser history |
 | `storage` | Extension local storage |
-| `scripting` | Execute scripts in tabs |
-| `commands` | Register keyboard shortcuts |
-| `windows` | Create and manage windows |
-| `trialML` (optional) | Firefox ML API (Firefox 134+) |
 | `webRequest` | Monitor network requests |
 | `webRequestBlocking` | Block/modify requests |
 | `alarms` | Scheduled tasks |
 | `bookmarks` | Read/write bookmarks |
 | `downloads` | Manage downloads |
 | `cookies` | Read/write cookies |
+| `trialML` (optional) | Firefox ML API (Firefox 134+) |
+| `find` (optional) | Find and highlight text in tabs |
+| `*://*/*` (optional) | Access content on arbitrary domains |
+
+**Manifest `commands` key (not a permission):** Keyboard shortcuts are declared via the top-level `commands` key in `manifest.json`, which defines five slots (`shortcut-1`…`shortcut-5`) allocated by `register-keyboard-shortcut`. `commands` is not a permission.
 
 **Trial ML note:** The optional `trialML` permission gates Firefox's experimental `trial.ml` API (Firefox 134+, `browser.trial.ml`). It allows only one ML engine per extension at a time and exposes no delete or task-switch API: ML handlers track the first task used in a session, and a different ML task falls back to heuristics until the extension reloads (or the engine is evicted). `ml-classify-text` uses the `zero-shot-classification` task and `ml-translate-text` uses `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`), whose first use downloads model files. The `trial.ml` / `trialML` API is experimental and may change or be removed in future Firefox versions.
 
@@ -591,13 +592,20 @@ The extension uses Manifest V2 with the following key configuration:
     }
   },
   "permissions": [
-    "tabs", "tabGroups", "history", "storage", "scripting",
-    "commands", "windows", "webRequest", "webRequestBlocking",
+    "tabs", "tabGroups", "history", "storage",
+    "webRequest", "webRequestBlocking",
     "alarms", "bookmarks", "downloads", "cookies"
   ],
   "optional_permissions": [
     "*://*/*", "find", "trialML"
   ],
+  "commands": {
+    "shortcut-1": { "description": "Dynamic keyboard shortcut 1 (configurable via register-keyboard-shortcut)" },
+    "shortcut-2": { "description": "Dynamic keyboard shortcut 2 (configurable via register-keyboard-shortcut)" },
+    "shortcut-3": { "description": "Dynamic keyboard shortcut 3 (configurable via register-keyboard-shortcut)" },
+    "shortcut-4": { "description": "Dynamic keyboard shortcut 4 (configurable via register-keyboard-shortcut)" },
+    "shortcut-5": { "description": "Dynamic keyboard shortcut 5 (configurable via register-keyboard-shortcut)" }
+  },
   "background": {
     "scripts": ["dist/background.js"]
   },

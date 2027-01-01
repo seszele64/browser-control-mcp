@@ -1845,7 +1845,7 @@ Summarize web page content using Firefox's local ML API.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `tabId` | number | Yes | The tab ID to summarize |
-| `maxLength` | number | No | Max summary length in characters (10-500, default: 500); sentence-aware, keeping whole sentences while they fit |
+| `maxLength` | number | No | Max summary length in characters (10-500, default: 500); whole sentences are kept while they fit, a sentence that would overflow is dropped, and only a first sentence longer than maxLength is hard-truncated |
 
 **Response:** Summary text
 
@@ -1977,12 +1977,12 @@ Translate text using on-device ML.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `text` | string | Yes | Text to translate |
-| `targetLanguage` | string | Yes | 2-letter m2m100 language code (e.g., 'es', 'fr') |
-| `sourceLanguage` | string | No | 2-letter m2m100 language code (auto-detect if omitted) |
+| `targetLanguage` | string | Yes | 2-letter m2m100 language code (accepted case-insensitively; e.g., 'es', 'fr') |
+| `sourceLanguage` | string | No | 2-letter m2m100 language code (accepted case-insensitively); omit this field for auto-detect |
 
 **Response:** Translated text with source/target languages
 
-**Note:** Creates the translation engine with `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`) and accepts 2-letter m2m100 language codes. The first use downloads model files (roughly 0.6–0.95 GB quantized) and may take minutes; `ml-*` requests use an extended timeout to allow the first download.
+**Note:** Creates the translation engine with `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`) and accepts 2-letter m2m100 language codes (case-insensitive, normalized to lowercase; omit `sourceLanguage` for auto-detect). The first use downloads model files (roughly 0.6–0.95 GB quantized) and may take minutes; `ml-*` requests use an extended timeout to allow the first download.
 
 **Example:**
 ```json
@@ -2014,11 +2014,16 @@ Register a global keyboard shortcut.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `name` | string | Yes | Shortcut identifier |
+| `name` | string | Yes | Caller-supplied shortcut identifier |
 | `shortcut` | string | Yes | Key combination (e.g., 'Ctrl+Shift+P') |
 | `description` | string | No | Description of action |
 
-**Response:** Success/failure confirmation
+**Response:** MCP text result reporting `success`, the caller `name`, and the normalized `shortcut`; failures return an MCP error result with the reason
+
+**Notes:**
+- Firefox requires commands to be predefined in the manifest. The extension reserves five manifest slots (`shortcut-1`…`shortcut-5`) and allocates them to caller-supplied shortcut names; at most 5 shortcuts can be active at once.
+- Registration fails when all slots are in use, the name already exists, or the shortcut conflicts with another command; failures are reported as MCP error results with the reason.
+- Pressing a registered shortcut logs its caller name and slot in the extension console. There is no MCP callback or event parameter in this version.
 
 **Example:**
 ```json
@@ -2044,7 +2049,7 @@ List all registered global shortcuts.
 
 **Parameters:** None
 
-**Response:** Array of registered shortcuts
+**Response:** MCP text lines with `name`, `shortcut`, and optional `description` for each shortcut actually registered (placeholder manifest commands are not listed)
 
 **Example:**
 ```json

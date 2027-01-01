@@ -101,6 +101,9 @@ const mockBrowser = {
   commands: {
     getAll: jest.fn(),
     update: jest.fn(),
+    onCommand: {
+      addListener: jest.fn(),
+    },
   },
 };
 

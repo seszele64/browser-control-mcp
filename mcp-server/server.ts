@@ -425,17 +425,38 @@ mcpServer.tool(
     description: z.string().optional().describe("Description of what the shortcut does"),
   },
   async ({ name, shortcut, description }) => {
-    const result = await browserApi.registerKeyboardShortcut(name, shortcut, description);
-    return {
-      content: [
-        {
-          type: "text",
-          text: result.success
-            ? `Registered keyboard shortcut "${name}" with keys "${shortcut}"`
-            : `Failed to register keyboard shortcut "${name}"`,
-        },
-      ],
-    };
+    try {
+      const result = await browserApi.registerKeyboardShortcut(name, shortcut, description);
+      if (result.success) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Registered keyboard shortcut "${result.name}" with keys "${result.shortcut}"`,
+            },
+          ],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Failed to register keyboard shortcut "${result.name}": ${result.error ?? "Unknown error"}`,
+          },
+        ],
+        isError: true,
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+          },
+        ],
+        isError: true,
+      };
+    }
   }
 );
 
@@ -444,18 +465,30 @@ mcpServer.tool(
   "List all registered global keyboard shortcuts",
   {},
   async () => {
-    const shortcuts = await browserApi.listRegisteredShortcuts();
-    if (shortcuts.length === 0) {
+    try {
+      const shortcuts = await browserApi.listRegisteredShortcuts();
+      if (shortcuts.length === 0) {
+        return {
+          content: [{ type: "text", text: "No registered shortcuts found" }],
+        };
+      }
       return {
-        content: [{ type: "text", text: "No registered shortcuts found" }],
+        content: shortcuts.map((s) => ({
+          type: "text" as const,
+          text: `${s.name}: ${s.shortcut}${s.description ? ` - ${s.description}` : ""}`,
+        })),
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+          },
+        ],
+        isError: true,
       };
     }
-    return {
-      content: shortcuts.map((s) => ({
-        type: "text" as const,
-        text: `${s.name}: ${s.shortcut}${s.description ? ` - ${s.description}` : ""}`,
-      })),
-    };
   }
 );
 
@@ -964,7 +997,7 @@ mcpServer.tool(
   {
     text: z.string().describe("The text to translate"),
     targetLanguage: z.string().length(2).describe("Target language code (2-letter m2m100 language code, e.g., 'es', 'fr', 'de')"),
-    sourceLanguage: z.string().length(2).optional().describe("Source language code (2-letter m2m100 language code, leave empty for auto-detect)"),
+    sourceLanguage: z.string().length(2).optional().describe("Source language code (2-letter m2m100 language code, e.g., 'en', 'fr', 'de'; omit this field for auto-detect)"),
   },
   async ({ text, targetLanguage, sourceLanguage }) => {
     try {
