@@ -38,6 +38,10 @@ const portsStatusElement = document.getElementById("ports-status") as HTMLDivEle
 const auditLogContainer = document.getElementById("audit-log-container") as HTMLDivElement;
 const clearAuditLogButton = document.getElementById("clear-audit-log") as HTMLButtonElement;
 const auditLogStatusElement = document.getElementById("audit-log-status") as HTMLDivElement;
+const requestFindPermissionButton = document.getElementById("request-find-permission") as HTMLButtonElement;
+const requestTrialMlPermissionButton = document.getElementById("request-trialml-permission") as HTMLButtonElement;
+const requestAllUrlsPermissionButton = document.getElementById("request-all-urls-permission") as HTMLButtonElement;
+const permissionsStatusElement = document.getElementById("permissions-status") as HTMLDivElement;
 
 /**
  * Loads the secret from storage and displays it
@@ -420,6 +424,39 @@ async function handleClearAuditLog(event: MouseEvent) {
 }
 
 /**
+ * Requests an optional browser permission and updates the status UI.
+ */
+async function requestOptionalPermission(
+  event: MouseEvent,
+  permissions: browser.permissions.Permissions["permissions"],
+  origins?: string[]
+) {
+  if (!event.isTrusted) {
+    return;
+  }
+
+  try {
+    const granted = await browser.permissions.request({ permissions, origins });
+    permissionsStatusElement.textContent = granted
+      ? "Permission granted."
+      : "Permission request cancelled or denied.";
+    permissionsStatusElement.style.color = granted ? "#4caf50" : "red";
+    setTimeout(() => {
+      permissionsStatusElement.textContent = "";
+      permissionsStatusElement.style.color = "";
+    }, 3000);
+  } catch (error) {
+    console.error("Error requesting permission:", error);
+    permissionsStatusElement.textContent = "Failed to request permission.";
+    permissionsStatusElement.style.color = "red";
+    setTimeout(() => {
+      permissionsStatusElement.textContent = "";
+      permissionsStatusElement.style.color = "";
+    }, 3000);
+  }
+}
+
+/**
  * Initializes the collapsible sections
  */
 function initializeCollapsibleSections() {
@@ -579,6 +616,15 @@ copyButton.addEventListener("click", copyToClipboard);
 saveDomainListsButton.addEventListener("click", saveDomainLists);
 savePortsButton.addEventListener("click", savePorts);
 clearAuditLogButton.addEventListener("click", handleClearAuditLog);
+requestFindPermissionButton?.addEventListener("click", (event) =>
+  requestOptionalPermission(event, ["find"])
+);
+requestTrialMlPermissionButton?.addEventListener("click", (event) =>
+  requestOptionalPermission(event, ["trialML"])
+);
+requestAllUrlsPermissionButton?.addEventListener("click", (event) =>
+  requestOptionalPermission(event, [], ["*://*/*"])
+);
 document.addEventListener("DOMContentLoaded", () => {
   loadSecret();
   createToolSettingsUI();

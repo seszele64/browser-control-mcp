@@ -1178,7 +1178,7 @@ Use this checklist to verify all 65 tools are working correctly.
 | 50 | get-storage-data | `{"name":"get-storage-data","arguments":{}}` | Returns storage | [ ] |
 | 51 | set-storage-data | `{"name":"set-storage-data","arguments":{"data":{"key":"value"}}}` | Data stored | [ ] |
 
-### ML API - Firefox 133+ (5 tools)
+### ML API - Firefox 134+ (5 tools)
 
 | # | Tool | Test Command | Expected Result | Verified |
 |---|------|-------------|-----------------|----------|
@@ -1188,12 +1188,27 @@ Use this checklist to verify all 65 tools are working correctly.
 | 55 | ml-extract-entities | `{"name":"ml-extract-entities","arguments":{"text":"John lives in NYC"}}` | Entities extracted | [ ] |
 | 56 | ml-translate-text | `{"name":"ml-translate-text","arguments":{"text":"hello","targetLanguage":"es"}}` | Text translated | [ ] |
 
+### ML API Behaviour Checks (Firefox 134+)
+
+These checks cover (1) one-engine-per-extension behaviour, (2) first-run downloads and fallback behaviour, and (3) entity-type support.
+
+| # | Check | Test Steps | Expected Result | Verified |
+|---|-------|------------|-----------------|----------|
+| M1 | First-run model download completes with extended timeout | In a fresh extension session with `trialML` granted, call `ml-translate-text` with `{"text":"hello","targetLanguage":"es"}` | Request does not time out while the translation model downloads (roughly 0.6–0.95 GB quantized); translation result returns once download finishes | [ ] |
+| M2 | Second ML task in same session falls back gracefully | In the same session after M1 (or after any other ML tool has run), call a different ML tool, e.g. `ml-classify-text` | No repeated errors; request returns a heuristic result and succeeds until the extension reloads (or the engine is evicted) | [ ] |
+| M3 | Classify honors caller categories | Call `ml-classify-text` with `{"text":"This is a technical article","categories":["technology","sports"]}` | Result contains only categories from the request (no category outside the request) | [ ] |
+| M4 | Translate honors 2-letter language codes | Call `ml-translate-text` with `{"text":"hello","targetLanguage":"es","sourceLanguage":"en"}` | Request accepted with 2-letter m2m100 codes and returns translated text | [ ] |
+| M5 | Fallback when trial ML is unavailable | Test on Firefox without `browser.trial.ml`, or with the optional `trialML` permission not granted, then call any `ml-*` tool | No options page opens; heuristic result is returned | [ ] |
+| M6 | Entity types with ML engine active | Start a fresh/reloaded extension session, then invoke `ml-extract-entities` FIRST with `{"text":"Email a@b.com on 2026-01-01","entityTypes":["date","email"]}` | Request succeeds with an empty `entities` list from the ML path (the ML model only emits person, location, organization, miscellaneous; `date`/`email` appear only via heuristic fallback when ML is unavailable). Note: if another ML task already ran in the session, the one-engine limit makes `ensureTrialMlEngine("token-classification")` return null and the heuristic fallback may return date/email entities instead | [ ] |
+
 ### Keyboard Shortcuts (2 tools)
 
 | # | Tool | Test Command | Expected Result | Verified |
 |---|------|-------------|-----------------|----------|
-| 57 | register-keyboard-shortcut | `{"name":"register-keyboard-shortcut","arguments":{"name":"test","shortcut":"Ctrl+Shift+T"}}` | Shortcut registered | [ ] |
-| 58 | list-registered-shortcuts | `{"name":"list-registered-shortcuts","arguments":{}}` | Returns shortcuts | [ ] |
+| 57 | register-keyboard-shortcut | `{"name":"register-keyboard-shortcut","arguments":{"name":"test","shortcut":"Ctrl+Shift+T"}}` | Success text reports caller name `test` and normalized shortcut, registered in one of the 5 manifest slots (`shortcut-1`…`shortcut-5`). Registering a 6th shortcut (or a duplicate name / conflicting shortcut) fails with an MCP error result with the reason | [ ] |
+| 58 | list-registered-shortcuts | `{"name":"list-registered-shortcuts","arguments":{}}` | MCP text lines list only actually registered shortcuts (includes `test: Ctrl+Shift+T`; no description segment when empty; no placeholder manifest commands) | [ ] |
+
+**Shortcut activation check:** After registering, press the shortcut (`Ctrl+Shift+T`) and confirm the extension console logs the activation with its caller name and slot. There is no MCP callback/event parameter in this version.
 
 ### Scheduled Tasks (3 tools)
 

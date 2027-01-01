@@ -23,11 +23,15 @@ import * as crypto from "crypto";
 
 const WS_DEFAULT_PORT = 8089;
 const EXTENSION_RESPONSE_TIMEOUT_MS = 1000;
+// ML commands may download a model on first use (minutes), so they get a much
+// longer response timeout than ordinary browser commands.
+const ML_EXTENSION_RESPONSE_TIMEOUT_MS = 600000;
 
 interface ExtensionRequestResolver<T extends ExtensionMessage["resource"]> {
   resource: T;
   resolve: (value: Extract<ExtensionMessage, { resource: T }>) => void;
   reject: (reason?: string) => void;
+  timeoutId: ReturnType<typeof setTimeout>;
 }
 
 export class BrowserAPI {
@@ -67,12 +71,25 @@ export class BrowserAPI {
 
     console.error(`Starting WebSocket server on ${host}:${port}`);
     this.wsServer.on("connection", async (connection) => {
-      this.ws = connection;
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        console.error(
+          "Warning: New WebSocket connection replacing an existing open connection. " +
+            "Only one Browser Control extension should connect at a time."
+        );
+      }
 
+      this.ws = connection;
       console.error("WebSocket connection established on port", port);
 
-      this.ws.on("message", (message) => {
-        const decoded = JSON.parse(message.toString());
+      connection.on("message", (message) => {
+        let decoded;
+        try {
+          decoded = JSON.parse(message.toString());
+        } catch (e) {
+          console.error("Failed to parse WebSocket message:", e);
+          return;
+        }
+
         if (isErrorMessage(decoded)) {
           this.handleExtensionError(decoded);
           return;
@@ -80,9 +97,36 @@ export class BrowserAPI {
         const signature = this.createSignature(JSON.stringify(decoded.payload));
         if (signature !== decoded.signature) {
           console.error("Invalid message signature");
+          const correlationId = decoded.payload?.correlationId;
+          if (correlationId !== undefined) {
+            const resolver = this.extensionRequestMap.get(correlationId);
+            if (resolver) {
+              clearTimeout(resolver.timeoutId);
+              this.extensionRequestMap.delete(correlationId);
+              resolver.reject("Invalid message signature");
+            }
+          }
           return;
         }
         this.handleDecodedExtensionMessage(decoded.payload);
+      });
+
+      connection.on("close", (code, reason) => {
+        console.error(
+          `WebSocket connection closed (code: ${code}, reason: ${reason.toString() || "none"}) on port ${port}`
+        );
+        if (this.ws === connection) {
+          this.ws = null;
+          this.rejectAllPendingRequests(
+            `WebSocket connection closed (code: ${code})`
+          );
+        }
+      });
+
+      connection.on("error", (error) => {
+        console.error("WebSocket connection error:", error.message);
+        // Do not reject pending requests here; the 'close' event will always follow
+        // and handle cleanup to avoid double-rejection.
       });
     });
     this.wsServer.on("error", (error) => {
@@ -91,7 +135,22 @@ export class BrowserAPI {
   }
 
   close() {
+    this.rejectAllPendingRequests("Server is shutting down");
+    if (this.ws) {
+      this.ws.removeAllListeners("message");
+      this.ws.removeAllListeners("close");
+      this.ws.close();
+      this.ws = null;
+    }
     this.wsServer?.close();
+  }
+
+  private rejectAllPendingRequests(reason: string) {
+    for (const [, resolver] of this.extensionRequestMap) {
+      clearTimeout(resolver.timeoutId);
+      resolver.reject(reason);
+    }
+    this.extensionRequestMap.clear();
   }
 
   getSelectedPort() {
@@ -306,7 +365,13 @@ export class BrowserAPI {
     name: string,
     shortcut: string,
     description?: string
-  ): Promise<{ success: boolean }> {
+  ): Promise<{
+    success: boolean;
+    name: string;
+    shortcut: string;
+    error?: string;
+    note?: string;
+  }> {
     const correlationId = this.sendMessageToExtension({
       cmd: "register-keyboard-shortcut",
       name,
@@ -314,10 +379,27 @@ export class BrowserAPI {
       description,
     });
     const message = await this.waitForResponse(correlationId, "register-keyboard-shortcut-result");
-    return { success: message.success };
+    const result: {
+      success: boolean;
+      name: string;
+      shortcut: string;
+      error?: string;
+      note?: string;
+    } = {
+      success: message.success,
+      name: message.name ?? name,
+      shortcut: message.shortcut ?? shortcut,
+    };
+    if (message.error !== undefined) {
+      result.error = message.error;
+    }
+    if (message.note !== undefined) {
+      result.note = message.note;
+    }
+    return result;
   }
 
-  async listRegisteredShortcuts(): Promise<{ name: string; shortcut: string; description?: string }[]> {
+  async listRegisteredShortcuts(): Promise<{ name: string; shortcut: string; description: string }[]> {
     const correlationId = this.sendMessageToExtension({
       cmd: "list-registered-shortcuts",
     });
@@ -517,7 +599,11 @@ export class BrowserAPI {
       tabId,
       maxLength,
     });
-    const message = await this.waitForResponse(correlationId, "page-summarized");
+    const message = await this.waitForResponse(
+      correlationId,
+      "page-summarized",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { summary: message.summary, tabId: message.tabId };
   }
 
@@ -527,7 +613,11 @@ export class BrowserAPI {
       text,
       categories,
     });
-    const message = await this.waitForResponse(correlationId, "text-classified");
+    const message = await this.waitForResponse(
+      correlationId,
+      "text-classified",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { 
       category: message.category, 
       confidence: message.confidence, 
@@ -541,7 +631,11 @@ export class BrowserAPI {
       context,
       question,
     });
-    const message = await this.waitForResponse(correlationId, "question-answered");
+    const message = await this.waitForResponse(
+      correlationId,
+      "question-answered",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { answer: message.answer, confidence: message.confidence };
   }
 
@@ -551,7 +645,11 @@ export class BrowserAPI {
       text,
       entityTypes,
     });
-    const message = await this.waitForResponse(correlationId, "entities-extracted");
+    const message = await this.waitForResponse(
+      correlationId,
+      "entities-extracted",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { entities: message.entities };
   }
 
@@ -562,7 +660,11 @@ export class BrowserAPI {
       targetLanguage,
       sourceLanguage,
     });
-    const message = await this.waitForResponse(correlationId, "text-translated");
+    const message = await this.waitForResponse(
+      correlationId,
+      "text-translated",
+      ML_EXTENSION_RESPONSE_TIMEOUT_MS
+    );
     return { 
       translatedText: message.translatedText, 
       sourceLanguage: message.sourceLanguage, 
@@ -920,8 +1022,18 @@ export class BrowserAPI {
   }
 
   private sendMessageToExtension(message: ServerMessage): string {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new Error("WebSocket is not open");
+    if (!this.ws) {
+      throw new Error(
+        "Firefox extension is not connected. " +
+          "Ensure the Browser Control extension is installed and the MCP server is running."
+      );
+    }
+    if (this.ws.readyState !== WebSocket.OPEN) {
+      throw new Error(
+        `Firefox extension disconnected (socket state: ${this.ws.readyState}). ` +
+          "The extension should reconnect automatically within a few seconds. " +
+          "Please retry your request."
+      );
     }
 
     const correlationId = Math.random().toString(36).substring(2);
@@ -941,37 +1053,50 @@ export class BrowserAPI {
 
   private handleDecodedExtensionMessage(decoded: ExtensionMessage) {
     const { correlationId } = decoded;
-    const { resolve, resource } = this.extensionRequestMap.get(correlationId)!;
+    const resolver = this.extensionRequestMap.get(correlationId);
+    if (!resolver) {
+      console.error("No pending request for correlationId:", correlationId);
+      return;
+    }
+    const { resolve, resource } = resolver;
     if (resource !== decoded.resource) {
       console.error("Resource mismatch:", resource, decoded.resource);
       return;
     }
+    clearTimeout(resolver.timeoutId);
     this.extensionRequestMap.delete(correlationId);
     resolve(decoded);
   }
 
   private handleExtensionError(decoded: ExtensionError) {
     const { correlationId, errorMessage } = decoded;
-    const { reject } = this.extensionRequestMap.get(correlationId)!;
+    const resolver = this.extensionRequestMap.get(correlationId);
+    if (!resolver) {
+      console.error("No pending request for correlationId:", correlationId);
+      return;
+    }
+    clearTimeout(resolver.timeoutId);
     this.extensionRequestMap.delete(correlationId);
-    reject(errorMessage);
+    resolver.reject(errorMessage);
   }
 
   private async waitForResponse<T extends ExtensionMessage["resource"]>(
     correlationId: string,
-    resource: T
+    resource: T,
+    timeoutMs: number = EXTENSION_RESPONSE_TIMEOUT_MS
   ): Promise<Extract<ExtensionMessage, { resource: T }>> {
     return new Promise<Extract<ExtensionMessage, { resource: T }>>(
       (resolve, reject) => {
+        const timeoutId = setTimeout(() => {
+          this.extensionRequestMap.delete(correlationId);
+          reject("Timed out waiting for response");
+        }, timeoutMs);
         this.extensionRequestMap.set(correlationId, {
           resolve: resolve as (value: ExtensionMessage) => void,
           resource,
           reject,
+          timeoutId,
         });
-        setTimeout(() => {
-          this.extensionRequestMap.delete(correlationId);
-          reject("Timed out waiting for response");
-        }, EXTENSION_RESPONSE_TIMEOUT_MS);
       }
     );
   }

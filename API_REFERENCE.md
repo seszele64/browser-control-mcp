@@ -1827,20 +1827,25 @@ Set data in extension storage.
 
 ### 11. ML API
 
-**Note:** ML API tools require Firefox 133+ as they use Firefox's on-device AI capabilities.
+**Note:** ML API tools use Firefox's experimental on-device AI capabilities via `browser.trial.ml` (Firefox 134+). The `trialML` optional permission must be granted at runtime; if it is not granted or the API is unavailable, the tools fall back to heuristic text analysis.
+
+**Behaviour notes:**
+- **One engine per extension**: Firefox `trial.ml` allows only one ML engine per extension at a time and has no delete or task-switch API. Only the first ML task used in an extension session gets ML results; using a different ML tool in the same session falls back to heuristics until the extension reloads (or the engine is evicted).
+- **First-run downloads and timeout**: First use downloads model files (the quantized `m2m100` translation model is roughly 0.6–0.95 GB) and may take minutes. ML (`ml-*`) MCP requests use an extended timeout to allow the first download, while other requests keep the short timeout.
+- **Experimental**: The Firefox `trial.ml` / `trialML` API is experimental and may change or be removed in future Firefox versions.
 
 #### ml-summarize-page
 
 Summarize web page content using Firefox's local ML API.
 
-**Permissions:** `scripting`, `activeTab`
+**Permissions:** `tabs`, `trialML`
 
 **Parameters:**
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `tabId` | number | Yes | The tab ID to summarize |
-| `maxLength` | number | No | Max summary length (10-500, default: 500) |
+| `maxLength` | number | No | Max summary length in characters (10-500, default: 500); whole sentences are kept while they fit, a sentence that would overflow is dropped, and only a first sentence longer than maxLength is hard-truncated |
 
 **Response:** Summary text
 
@@ -1857,7 +1862,7 @@ Summarize web page content using Firefox's local ML API.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1865,7 +1870,7 @@ Summarize web page content using Firefox's local ML API.
 
 Classify text into categories using on-device ML.
 
-**Permissions:** None (runs locally)
+**Permissions:** `trialML`
 
 **Parameters:**
 
@@ -1875,6 +1880,8 @@ Classify text into categories using on-device ML.
 | `categories` | string[] | Yes | Categories (minimum 2) |
 
 **Response:** Category with confidence score and all results
+
+**Note:** Uses the `zero-shot-classification` task so the caller-supplied `categories` are honored (results are limited to the requested categories).
 
 **Example:**
 ```json
@@ -1889,7 +1896,7 @@ Classify text into categories using on-device ML.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1897,7 +1904,7 @@ Classify text into categories using on-device ML.
 
 Answer questions using on-device ML.
 
-**Permissions:** None (runs locally)
+**Permissions:** `trialML`
 
 **Parameters:**
 
@@ -1921,7 +1928,7 @@ Answer questions using on-device ML.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1929,16 +1936,18 @@ Answer questions using on-device ML.
 
 Extract named entities from text.
 
-**Permissions:** None (runs locally)
+**Permissions:** `trialML`
 
 **Parameters:**
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `text` | string | Yes | Text to extract from |
-| `entityTypes` | ("person" \| "location" \| "organization" \| "date" \| "email")[] | No | Types to extract |
+| `entityTypes` | ("person" \| "location" \| "organization" \| "miscellaneous" \| "date" \| "email")[] | No | Types to extract |
 
 **Response:** Extracted entities grouped by type
+
+**Note:** The ML token-classification model emits only `person`, `location`, `organization`, and `miscellaneous` (`PER`/`LOC`/`ORG`/`MISC`). `date` and `email` are recognized only by the heuristic fallback when ML is unavailable; with an ML engine active, requesting only unsupported entity types (e.g. `["date"]` or `["email"]`) returns an empty `entities` list.
 
 **Example:**
 ```json
@@ -1953,7 +1962,7 @@ Extract named entities from text.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1961,17 +1970,19 @@ Extract named entities from text.
 
 Translate text using on-device ML.
 
-**Permissions:** None (runs locally)
+**Permissions:** `trialML`
 
 **Parameters:**
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `text` | string | Yes | Text to translate |
-| `targetLanguage` | string | Yes | 2-char ISO 639-1 code (e.g., 'es', 'fr') |
-| `sourceLanguage` | string | No | 2-char code (auto-detect if omitted) |
+| `targetLanguage` | string | Yes | 2-letter m2m100 language code (accepted case-insensitively; e.g., 'es', 'fr') |
+| `sourceLanguage` | string | No | 2-letter m2m100 language code (accepted case-insensitively); omit this field for auto-detect |
 
 **Response:** Translated text with source/target languages
+
+**Note:** Creates the translation engine with `Xenova/m2m100_418M` (`modelHub: "huggingface"`, `dtype: "q8"`) and accepts 2-letter m2m100 language codes (case-insensitive, normalized to lowercase; omit `sourceLanguage` for auto-detect). The first use downloads model files (roughly 0.6–0.95 GB quantized) and may take minutes; `ml-*` requests use an extended timeout to allow the first download.
 
 **Example:**
 ```json
@@ -1987,7 +1998,7 @@ Translate text using on-device ML.
 }
 ```
 
-**Requirements:** Firefox 133+
+**Requirements:** Firefox 134+
 
 ---
 
@@ -1997,17 +2008,22 @@ Translate text using on-device ML.
 
 Register a global keyboard shortcut.
 
-**Permissions:** `commands`
+**Permissions:** None (`commands` is a top-level manifest key, not a permission)
 
 **Parameters:**
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `name` | string | Yes | Shortcut identifier |
+| `name` | string | Yes | Caller-supplied shortcut identifier |
 | `shortcut` | string | Yes | Key combination (e.g., 'Ctrl+Shift+P') |
 | `description` | string | No | Description of action |
 
-**Response:** Success/failure confirmation
+**Response:** MCP text result reporting `success`, the caller `name`, and the normalized `shortcut`; failures return an MCP error result with the reason
+
+**Notes:**
+- Firefox requires commands to be predefined in the manifest. The extension reserves five manifest slots (`shortcut-1`…`shortcut-5`) and allocates them to caller-supplied shortcut names; at most 5 shortcuts can be active at once.
+- Registration fails when all slots are in use, the name already exists, or the shortcut conflicts with another command; failures are reported as MCP error results with the reason.
+- Pressing a registered shortcut logs its caller name and slot in the extension console. There is no MCP callback or event parameter in this version.
 
 **Example:**
 ```json
@@ -2029,11 +2045,11 @@ Register a global keyboard shortcut.
 
 List all registered global shortcuts.
 
-**Permissions:** `commands`
+**Permissions:** None (`commands` is a top-level manifest key, not a permission)
 
 **Parameters:** None
 
-**Response:** Array of registered shortcuts
+**Response:** MCP text lines with `name`, `shortcut`, and optional `description` for each shortcut actually registered (placeholder manifest commands are not listed)
 
 **Example:**
 ```json

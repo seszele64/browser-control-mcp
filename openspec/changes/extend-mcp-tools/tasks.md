@@ -2,7 +2,7 @@
 
 ## 1. Foundation & Shared Infrastructure
 
-- [x] 1.1 Update Firefox extension manifest with new permissions (scripting, commands, webRequest, alarms, storage, bookmarks, downloads, cookies, ml)
+- [x] 1.1 Update Firefox extension manifest with new permissions (scripting, commands, webRequest, alarms, storage, bookmarks, downloads, cookies, trialML)
 - [x] 1.2 Add new command types to common/server-messages.ts
 - [N/A] 1.3 Add new message handlers to common/extension-messages.ts
 - [x] 1.4 Create shared utility functions for permission checking in extension
@@ -64,7 +64,7 @@
 - [x] 6.6 Implement translate-text command in extension
 - [x] 6.7 Add Zod schemas for all 5 ML tools in mcp-server/server.ts
 - [x] 6.8 Add command dispatch for ML commands in mcp-server/browser-api.ts
-- [x] 6.9 Add graceful error handling for Firefox versions < 133
+- [x] 6.9 Add graceful error handling for Firefox versions < 134
 
 ## 7. Priority 6: Network Monitoring (4 tools)
 

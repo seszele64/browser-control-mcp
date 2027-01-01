@@ -5,8 +5,81 @@ import type { NetworkLog } from "@browser-control-mcp/common/extension-messages"
 
 const MAX_NETWORK_LOGS = 1000;
 
+/** Options accepted by `browser.trial.ml.runEngine` in addition to `args`. */
+type TrialMlRunOptions = Record<string, unknown>;
+
+/** Request object accepted by `browser.trial.ml.runEngine`. */
+type TrialMlRequest = {
+  args: unknown[];
+  options?: TrialMlRunOptions;
+};
+
+/** Options accepted by `browser.trial.ml.createEngine`. */
+type TrialMlCreateOptions = {
+  taskName: string;
+  modelHub?: string;
+  modelId?: string;
+  dtype?: string;
+};
+
+/** Optional engine creation options (everything except `taskName`). */
+type TrialMlEngineOptions = Omit<TrialMlCreateOptions, "taskName">;
+
+/** Subset of the Firefox `trial.ml` API (Firefox 134+) used by the ML handlers. */
+type TrialMlApi = {
+  createEngine: (request: TrialMlCreateOptions) => Promise<unknown>;
+  runEngine: (request: TrialMlRequest) => Promise<unknown>;
+};
+
+/** Engine handle carrying the state token owned when the engine was resolved. */
+type TrialMlEngineHandle = {
+  api: TrialMlApi;
+  token: symbol;
+};
+
+/** Manifest command names available for dynamically registered shortcuts. */
+const SHORTCUT_SLOTS = [
+  "shortcut-1",
+  "shortcut-2",
+  "shortcut-3",
+  "shortcut-4",
+  "shortcut-5",
+] as const;
+
+/** Storage entry for a registered keyboard shortcut. */
+type StoredShortcutEntry = {
+  shortcut: string;
+  description: string;
+  registeredAt?: number;
+  slot?: string;
+  /** Legacy entries from before manifest slots were used. */
+  pending?: boolean;
+};
+
 export class MessageHandler {
   private client: WebsocketClient;
+
+  // Task name of the trial ML engine that has already been created. The API
+  // stores a single engine internally per extension; creating another one
+  // while one exists throws "Engine already created", and there is no API to
+  // delete or switch the engine.
+  private trialMlEngineTask: string | null = null;
+  // In-flight createEngine call, so concurrent callers share one creation.
+  private trialMlEnginePromise: Promise<void> | null = null;
+  // Task name we have already warned about when it cannot be created because a
+  // different engine exists (one-engine limit), to avoid log spam.
+  private trialMlEngineMismatchTask: string | null = null;
+  // Task whose engine was still believed to exist when `runEngine` rejected.
+  // Used to recover the cached engine task if a later `createEngine` reports
+  // "Engine already created" (one engine per extension cannot be replaced).
+  private trialMlRecoverableTask: string | null = null;
+  // Ownership token for the current engine state. Requests capture it in an
+  // engine handle so a stale `runEngine` rejection cannot clear newer state.
+  private trialMlEngineToken: symbol | null = null;
+
+  // Serializes keyboard shortcut registration so slot allocation and storage
+  // updates cannot interleave between concurrent requests.
+  private shortcutRegistrationQueue: Promise<void> = Promise.resolve();
   
   // Network monitoring sessions
   private activeMonitoringSessions: Map<string, {
@@ -27,6 +100,15 @@ export class MessageHandler {
     browser.alarms.onAlarm.addListener((alarm) => {
       this.handleAlarmFired(alarm.name);
     });
+
+    // Set up command listener for registered keyboard shortcuts
+    if (typeof browser.commands?.onCommand?.addListener === "function") {
+      browser.commands.onCommand.addListener((command) => {
+        this.handleKeyboardShortcutCommand(command).catch((error) => {
+          console.error("Failed to handle keyboard shortcut command:", error);
+        });
+      });
+    }
   }
 
   public async handleDecodedMessage(req: ServerMessageRequest): Promise<void> {
@@ -551,6 +633,415 @@ export class MessageHandler {
         )}. A dialog is now being opened to request permission. If the user grants permission, you can try the request again.`
       );
     }
+  }
+
+  /**
+   * Feature-detect the Firefox trial ML API. Returns null when the API is not
+   * available in this Firefox version, so callers can fall back to heuristics.
+   */
+  private getTrialMlApi(): TrialMlApi | null {
+    const trialMl = (browser as any).trial?.ml;
+    if (
+      typeof trialMl?.createEngine !== "function" ||
+      typeof trialMl?.runEngine !== "function"
+    ) {
+      return null;
+    }
+    return trialMl as TrialMlApi;
+  }
+
+  /**
+   * Check whether the optional `trialML` permission has been granted.
+   * Never throws and never opens UI, so ML handlers can fall back instead.
+   */
+  private async hasTrialMlPermission(): Promise<boolean> {
+    try {
+      return await browser.permissions.contains({ permissions: ["trialML"] });
+    } catch (error) {
+      console.error("Failed to check trialML permission:", error);
+      return false;
+    }
+  }
+
+  private getTrialMlEngineHandle(trialMl: TrialMlApi): TrialMlEngineHandle {
+    if (!this.trialMlEngineToken) {
+      this.trialMlEngineToken = Symbol("trialMlEngine");
+    }
+    return { api: trialMl, token: this.trialMlEngineToken };
+  }
+
+  /**
+   * Ensure a trial ML engine exists for the given task.
+   *
+   * `trial.ml.createEngine` takes a request object and resolves to undefined:
+   * the engine is stored inside the API, and creating another engine while one
+   * exists throws "Engine already created". There is one engine per extension
+   * and no API to delete or switch it, so a request for a different task than
+   * the cached one is refused without calling `createEngine`. Returns an engine
+   * handle when an engine for `taskName` is ready, or null when ML is
+   * unavailable, not permitted, a different task owns the engine, or engine
+   * creation failed.
+   */
+  private async ensureTrialMlEngine(
+    taskName: string,
+    createOptions?: TrialMlEngineOptions
+  ): Promise<TrialMlEngineHandle | null> {
+    const trialMl = this.getTrialMlApi();
+    if (!trialMl) {
+      return null;
+    }
+    if (!(await this.hasTrialMlPermission())) {
+      return null;
+    }
+    if (this.trialMlEngineTask === taskName) {
+      return this.getTrialMlEngineHandle(trialMl);
+    }
+    if (this.trialMlEngineTask !== null) {
+      // One engine per extension; the cached engine cannot be replaced.
+      if (this.trialMlEngineMismatchTask !== taskName) {
+        console.warn(
+          `trial ML engine already created for '${this.trialMlEngineTask}'; cannot switch to '${taskName}'.`
+        );
+        this.trialMlEngineMismatchTask = taskName;
+      }
+      return null;
+    }
+    if (this.trialMlEnginePromise) {
+      try {
+        await this.trialMlEnginePromise;
+      } catch {
+        return null;
+      }
+      return this.trialMlEngineTask === taskName
+        ? this.getTrialMlEngineHandle(trialMl)
+        : null;
+    }
+
+    const createPromise = (async () => {
+      try {
+        await trialMl.createEngine({ taskName, ...createOptions });
+        this.trialMlEngineTask = taskName;
+        this.trialMlEngineMismatchTask = null;
+        this.trialMlRecoverableTask = null;
+        this.trialMlEngineToken = Symbol("trialMlEngine");
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : String(error);
+        if (/already created/i.test(message) && this.trialMlRecoverableTask) {
+          // The engine for the previously failed task still exists; restore
+          // its cached task instead of retrying createEngine forever.
+          const recoveredTask = this.trialMlRecoverableTask;
+          this.trialMlEngineTask = recoveredTask;
+          this.trialMlEngineMismatchTask = null;
+          this.trialMlRecoverableTask = null;
+          this.trialMlEngineToken = Symbol("trialMlEngine");
+          if (recoveredTask !== taskName) {
+            console.warn(
+              `trial ML engine still exists for '${recoveredTask}'; cannot create '${taskName}'.`
+            );
+          }
+        } else {
+          console.error(
+            `Failed to create trial ML engine for ${taskName}:`,
+            error
+          );
+        }
+      }
+    })();
+    this.trialMlEnginePromise = createPromise;
+    try {
+      await createPromise;
+      return this.trialMlEngineTask === taskName
+        ? this.getTrialMlEngineHandle(trialMl)
+        : null;
+    } finally {
+      if (this.trialMlEnginePromise === createPromise) {
+        this.trialMlEnginePromise = null;
+      }
+    }
+  }
+
+  /**
+   * Run a request against the trial ML engine. Any rejection is logged and
+   * resets the cached engine state (the engine may have been evicted/failed),
+   * returning null so callers can fall back to heuristics without throwing.
+   * State is only cleared when the handle's token still owns current state, so
+   * a stale rejection cannot clobber a newer engine or in-flight creation.
+   */
+  private async runTrialMlEngine(
+    handle: TrialMlEngineHandle,
+    request: TrialMlRequest
+  ): Promise<unknown | null> {
+    try {
+      return await handle.api.runEngine(request);
+    } catch (error) {
+      console.error("trial ML runEngine failed, using fallback:", error);
+      if (this.trialMlEngineToken === handle.token) {
+        if (this.trialMlEngineTask !== null) {
+          this.trialMlRecoverableTask = this.trialMlEngineTask;
+        }
+        this.trialMlEngineTask = null;
+        this.trialMlEnginePromise = null;
+        this.trialMlEngineMismatchTask = null;
+        this.trialMlEngineToken = null;
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Normalize a `runEngine` result into item list. Pipeline results may be a
+   * single object, an array, or a plain string.
+   */
+  private toTrialMlItems(result: unknown): unknown[] {
+    if (result === null || result === undefined) {
+      return [];
+    }
+    return Array.isArray(result) ? result : [result];
+  }
+
+  /**
+   * Summarization result → string (`summary_text` or plain string).
+   */
+  private extractTrialMlSummary(result: unknown): string | null {
+    for (const item of this.toTrialMlItems(result)) {
+      if (typeof item === "string" && item.trim().length > 0) {
+        return item;
+      }
+      if (item && typeof item === "object") {
+        const record = item as Record<string, unknown>;
+        const text = record.summary_text ?? record.summaryText ?? record.text;
+        if (typeof text === "string" && text.trim().length > 0) {
+          return text;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Text-classification results → `{ category, confidence }` list.
+   *
+   * Accepts the zero-shot-classification output (`{ labels, scores }`, also
+   * when wrapped in an array) as well as `{ category, confidence }` /
+   * `{ label, score }` objects. Only labels present in `categories`
+   * (case-insensitive) with a numeric score are kept, mapped back to the
+   * caller-supplied category name. Returns null when no valid label/score pairs
+   * remain so callers can fall back to heuristics.
+   */
+  private normalizeTrialMlClassifications(
+    result: unknown,
+    categories: string[]
+  ): Array<{ category: string; confidence: number }> | null {
+    const categoriesByLower = new Map<string, string>();
+    for (const category of categories) {
+      categoriesByLower.set(category.toLowerCase(), category);
+    }
+
+    const classifications: Array<{ category: string; confidence: number }> = [];
+    for (const item of this.toTrialMlItems(result)) {
+      if (!item || typeof item !== "object") {
+        continue;
+      }
+      const record = item as Record<string, unknown>;
+
+      if (record.labels !== undefined && record.scores !== undefined) {
+        const labels = Array.isArray(record.labels)
+          ? record.labels
+          : [record.labels];
+        const scores = Array.isArray(record.scores)
+          ? record.scores
+          : [record.scores];
+        const count = Math.min(labels.length, scores.length);
+        for (let i = 0; i < count; i++) {
+          const label = labels[i];
+          const score = scores[i];
+          if (typeof label !== "string") {
+            continue;
+          }
+          const category = categoriesByLower.get(label.toLowerCase());
+          if (!category) {
+            continue;
+          }
+          if (typeof score !== "number" || !Number.isFinite(score)) {
+            continue;
+          }
+          classifications.push({ category, confidence: score });
+        }
+        continue;
+      }
+
+      const rawCategory = record.category ?? record.label;
+      if (typeof rawCategory !== "string") {
+        continue;
+      }
+      const category = categoriesByLower.get(rawCategory.toLowerCase());
+      if (!category) {
+        continue;
+      }
+      const confidence = record.score ?? record.confidence;
+      if (typeof confidence !== "number" || !Number.isFinite(confidence)) {
+        continue;
+      }
+      classifications.push({ category, confidence });
+    }
+    return classifications.length > 0 ? classifications : null;
+  }
+
+  /**
+   * Question-answering result → `{ answer, confidence }`
+   * (`answer` and `score`/`confidence`).
+   */
+  private normalizeTrialMlAnswer(
+    result: unknown
+  ): { answer: string; confidence?: number } | null {
+    for (const item of this.toTrialMlItems(result)) {
+      if (typeof item === "string" && item.trim().length > 0) {
+        return { answer: item };
+      }
+      if (item && typeof item === "object") {
+        const record = item as Record<string, unknown>;
+        const answer = record.answer ?? record.text;
+        if (typeof answer === "string" && answer.trim().length > 0) {
+          const score = record.score ?? record.confidence;
+          return {
+            answer,
+            confidence:
+              typeof score === "number" && Number.isFinite(score)
+                ? score
+                : undefined,
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Canonicalize an entity type label: strip BIO prefixes, lowercase, and map
+   * common NER label abbreviations (PER/LOC/ORG/MISC) to readable names.
+   */
+  private canonicalizeEntityType(raw: string): string {
+    const stripped = raw.replace(/^(?:(?:SU|[BIESU])-)+/i, "").toLowerCase();
+    const aliases: Record<string, string> = {
+      per: "person",
+      pers: "person",
+      loc: "location",
+      org: "organization",
+      misc: "miscellaneous",
+    };
+    return aliases[stripped] ?? stripped;
+  }
+
+  /**
+   * Token-classification results → `{ text, type, confidence }` entities.
+   * Consecutive tokens of the same entity type are merged (joining WordPiece
+   * continuations like "##ing" without a space); `entity_group`/`entity`,
+   * `word`/`text` and `score`/`confidence` are all accepted. `entityTypes`
+   * filters the entities by canonical type. Returns null when the result
+   * contains no usable tokens so callers can fall back to heuristics.
+   */
+  private normalizeTrialMlEntities(
+    result: unknown,
+    entityTypes?: string[]
+  ): Array<{ text: string; type: string; confidence?: number }> | null {
+    const requestedTypes =
+      entityTypes !== undefined
+        ? entityTypes.map((t) => this.canonicalizeEntityType(t))
+        : null;
+    const entities: Array<{ text: string; type: string; confidence?: number }> =
+      [];
+
+    let sawToken = false;
+    let currentText = "";
+    let currentType = "";
+    let currentScores: number[] = [];
+
+    const flushEntity = () => {
+      const text = currentText.replace(/\s+/g, " ").trim();
+      if (text && (!requestedTypes || requestedTypes.includes(currentType))) {
+        const entity: { text: string; type: string; confidence?: number } = {
+          text,
+          type: currentType,
+        };
+        if (currentScores.length > 0) {
+          entity.confidence =
+            currentScores.reduce((a, b) => a + b, 0) / currentScores.length;
+        }
+        entities.push(entity);
+      }
+      currentText = "";
+      currentType = "";
+      currentScores = [];
+    };
+
+    for (const item of this.toTrialMlItems(result)) {
+      if (!item || typeof item !== "object") {
+        continue;
+      }
+      const record = item as Record<string, unknown>;
+      const word = record.word ?? record.text;
+      if (typeof word !== "string") {
+        continue;
+      }
+      sawToken = true;
+      const rawType = record.entity_group ?? record.entity ?? record.type;
+      if (typeof rawType !== "string" || rawType === "O") {
+        flushEntity();
+        continue;
+      }
+      const type = this.canonicalizeEntityType(rawType);
+      // A token beginning with B-, S-, U-, or SU- starts a new entity even when
+      // the canonical type matches the previous one. A bare (unprefixed)
+      // entry, as emitted by aggregated `entity_group`, is a complete entity
+      // by itself unless it is a WordPiece continuation.
+      const hasBioPrefix = /^(?:(?:SU|[BIESU])-)+/i.test(rawType);
+      const startsNewEntity = /^(?:SU|[BSU])-/i.test(rawType);
+      const isWordPieceContinuation = word.startsWith("##");
+      const isBareEntity = !hasBioPrefix && !isWordPieceContinuation;
+      if (
+        currentType !== "" &&
+        (type !== currentType || startsNewEntity || isBareEntity)
+      ) {
+        flushEntity();
+      }
+      currentType = type;
+      if (currentText.length === 0) {
+        currentText = word.replace(/^##/, "");
+      } else if (word.startsWith("##")) {
+        // WordPiece continuation: attach to the previous word without a space.
+        currentText += word.slice(2);
+      } else {
+        currentText += ` ${word}`;
+      }
+      const score = record.score ?? record.confidence;
+      if (typeof score === "number" && Number.isFinite(score)) {
+        currentScores.push(score);
+      }
+    }
+    flushEntity();
+
+    return sawToken ? entities : null;
+  }
+
+  /**
+   * Translation result → string (`translation_text` or plain string).
+   */
+  private extractTrialMlTranslation(result: unknown): string | null {
+    for (const item of this.toTrialMlItems(result)) {
+      if (typeof item === "string" && item.trim().length > 0) {
+        return item;
+      }
+      if (item && typeof item === "object") {
+        const record = item as Record<string, unknown>;
+        const text =
+          record.translation_text ?? record.translationText ?? record.text;
+        if (typeof text === "string" && text.trim().length > 0) {
+          return text;
+        }
+      }
+    }
+    return null;
   }
 
   private async sendTabsContent(
@@ -1256,67 +1747,148 @@ export class MessageHandler {
     return normalizedParts.join("+");
   }
 
+  private enqueueShortcutRegistration<T>(
+    operation: () => Promise<T>
+  ): Promise<T> {
+    const result = this.shortcutRegistrationQueue.then(operation, operation);
+    // Keep the queue alive after failures so a rejected registration cannot
+    // wedge subsequent calls.
+    this.shortcutRegistrationQueue = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
+  }
+
   private async registerKeyboardShortcut(
     correlationId: string,
     name: string,
     shortcut: string,
     description?: string
   ): Promise<void> {
-    // Validate shortcut format
-    if (!this.isValidShortcutFormat(shortcut)) {
-      throw new Error(
-        `Invalid shortcut format: '${shortcut}'. Valid examples: 'Ctrl+Shift+Y', 'Alt+PageUp', 'F12', 'Space'`
-      );
-    }
+    return this.enqueueShortcutRegistration(async () => {
+      // Validate shortcut format
+      if (!this.isValidShortcutFormat(shortcut)) {
+        throw new Error(
+          `Invalid shortcut format: '${shortcut}'. Valid examples: 'Ctrl+Shift+Y', 'Alt+PageUp', 'F12', 'Space'`
+        );
+      }
 
-    // Normalize the shortcut to Firefox's expected format
-    const normalizedShortcut = this.normalizeShortcut(shortcut);
+      // Normalize the shortcut to Firefox's expected format
+      const normalizedShortcut = this.normalizeShortcut(shortcut);
 
-    // Check for duplicate shortcut name in storage
-    const storage = await browser.storage.local.get("registeredShortcuts");
-    const registeredShortcuts = storage.registeredShortcuts || {};
-
-    if (registeredShortcuts[name]) {
-      throw new Error(`Shortcut with name '${name}' already exists. Use a different name or unregister first.`);
-    }
-
-    // Check for shortcut conflict (same shortcut already used by another command)
-    const existingCommands = await browser.commands.getAll();
-    const conflict = existingCommands.find(
-      cmd => cmd.shortcut && cmd.shortcut.toLowerCase() === normalizedShortcut.toLowerCase() && cmd.name !== name
-    );
-
-    if (conflict) {
-      throw new Error(
-        `Shortcut '${normalizedShortcut}' is already in use by command '${conflict.name}'. Use a different shortcut.`
-      );
-    }
-
-    // Firefox limitation: browser.commands.update can only modify shortcuts
-    // that are already defined in manifest.json
-    // For dynamic shortcuts, we track them in storage as "active" shortcuts
-    // The actual keyboard shortcut must be pre-defined in the manifest
-    
-    try {
-      // Try to update the command (works only if already defined in manifest)
-      await browser.commands.update({
-        name: name,
-        shortcut: normalizedShortcut,
-        description: description
-      });
-      
-      // Store in extension storage for persistence tracking
+      // Read registered shortcuts from storage
       const storage = await browser.storage.local.get("registeredShortcuts");
-      const registeredShortcuts = storage.registeredShortcuts || {};
-      
-      registeredShortcuts[name] = {
-        shortcut: normalizedShortcut,
-        description: description || "",
-        registeredAt: Date.now()
-      };
-      
-      await browser.storage.local.set({ registeredShortcuts });
-      
+      const registeredShortcuts: Record<string, StoredShortcutEntry> =
+        storage.registeredShortcuts || {};
+
+      // Any entry that already owns a manifest slot blocks duplicate names,
+      // regardless of `pending`. Legacy pending entries without a slot are
+      // replaceable by a new registration.
+      const existingEntry = registeredShortcuts[name];
+      if (existingEntry && existingEntry.slot) {
+        throw new Error(
+          `Shortcut with name '${name}' already exists. Use a different name, or delete the stored shortcut entry before registering again.`
+        );
+      }
+
+      // Determine which manifest slots are already assigned
+      const usedSlots = new Set(
+        Object.values(registeredShortcuts)
+          .map((info) => info?.slot)
+          .filter(
+            (slot): slot is string =>
+              typeof slot === "string" &&
+              (SHORTCUT_SLOTS as readonly string[]).includes(slot)
+          )
+      );
+      const slot = SHORTCUT_SLOTS.find((candidate) => !usedSlots.has(candidate));
+      if (!slot) {
+        await this.client.sendResourceToServer({
+          resource: "register-keyboard-shortcut-result",
+          correlationId,
+          name,
+          shortcut: normalizedShortcut,
+          success: false,
+          error: `No keyboard shortcut slots available: all manifest slots (${SHORTCUT_SLOTS[0]} to ${SHORTCUT_SLOTS[SHORTCUT_SLOTS.length - 1]}) are in use. Delete a stored shortcut entry to free a slot before registering a new one.`,
+        });
+        return;
+      }
+
+      // Check for shortcut conflict (same shortcut already used by another command)
+      const existingCommands = await browser.commands.getAll();
+      const conflict = existingCommands.find(
+        (cmd) =>
+          cmd.shortcut &&
+          cmd.shortcut.toLowerCase() === normalizedShortcut.toLowerCase() &&
+          cmd.name !== name &&
+          cmd.name !== slot
+      );
+
+      if (conflict) {
+        throw new Error(
+          `Shortcut '${normalizedShortcut}' is already in use by command '${conflict.name}'. Use a different shortcut.`
+        );
+      }
+
+      // Firefox only updates commands predefined in manifest.json. Assign a free
+      // manifest slot (shortcut-1 .. shortcut-5) and map the caller's name to it.
+      try {
+        await browser.commands.update({
+          name: slot,
+          shortcut: normalizedShortcut,
+          description: description
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await this.client.sendResourceToServer({
+          resource: "register-keyboard-shortcut-result",
+          correlationId,
+          name,
+          shortcut: normalizedShortcut,
+          success: false,
+          error: `Could not register shortcut '${normalizedShortcut}' on manifest slot '${slot}': ${message}`,
+        });
+        return;
+      }
+
+      // Store the caller name -> slot mapping for persistence and dispatch
+      try {
+        const storage = await browser.storage.local.get("registeredShortcuts");
+        const updatedShortcuts: Record<string, StoredShortcutEntry> =
+          storage.registeredShortcuts || {};
+
+        updatedShortcuts[name] = {
+          shortcut: normalizedShortcut,
+          description: description || "",
+          registeredAt: Date.now(),
+          slot
+        };
+
+        await browser.storage.local.set({ registeredShortcuts: updatedShortcuts });
+      } catch (error) {
+        // Storage write failed after the command was bound: roll the slot back
+        // so it is not left orphaned without a stored entry.
+        try {
+          await browser.commands.update({ name: slot, shortcut: "" });
+        } catch (rollbackError) {
+          console.error(
+            `Failed to roll back keyboard shortcut slot '${slot}':`,
+            rollbackError
+          );
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        await this.client.sendResourceToServer({
+          resource: "register-keyboard-shortcut-result",
+          correlationId,
+          name,
+          shortcut: normalizedShortcut,
+          success: false,
+          error: `Could not register shortcut '${normalizedShortcut}' on manifest slot '${slot}': ${message}`,
+        });
+        return;
+      }
+
       await this.client.sendResourceToServer({
         resource: "register-keyboard-shortcut-result",
         correlationId,
@@ -1325,30 +1897,41 @@ export class MessageHandler {
         success: true,
         note: "Shortcut registered. Note: Firefox requires shortcuts to be predefined in manifest.json for full functionality."
       });
-    } catch (error) {
-      // If the command doesn't exist in manifest, we can't dynamically register it
-      // Store it anyway for tracking purposes with a note
+    });
+  }
+
+  /**
+   * Handle a `browser.commands.onCommand` event for a manifest shortcut slot.
+   * Looks up the caller name mapped to that slot in storage; unknown commands
+   * are ignored.
+   */
+  private async handleKeyboardShortcutCommand(command: string): Promise<void> {
+    try {
       const storage = await browser.storage.local.get("registeredShortcuts");
-      const registeredShortcuts = storage.registeredShortcuts || {};
-      
-      registeredShortcuts[name] = {
-        shortcut: normalizedShortcut,
-        description: description || "",
-        registeredAt: Date.now(),
-        pending: true // Mark as pending - requires manifest update
-      };
-      
-      await browser.storage.local.set({ registeredShortcuts });
-      
-      await this.client.sendResourceToServer({
-        resource: "register-keyboard-shortcut-result",
-        correlationId,
-        name,
-        shortcut: normalizedShortcut,
-        success: false,
-        error: `Could not register shortcut '${normalizedShortcut}'. Firefox requires shortcuts to be predefined in manifest.json. The shortcut has been stored for tracking but will not be active until you update the manifest.`,
-        note: "Firefox limitation: Keyboard shortcuts must be defined in manifest.json at install time for full functionality. Dynamic registration via browser.commands.update() only works for shortcuts already defined in the manifest."
-      });
+      const registeredShortcuts: Record<string, StoredShortcutEntry> =
+        storage.registeredShortcuts || {};
+      const match = Object.entries(registeredShortcuts).find(
+        ([, info]) => info && info.slot === command && !info.pending
+      );
+      if (!match) {
+        return;
+      }
+      const [name] = match;
+      console.info(`Keyboard shortcut triggered: ${name} (${command})`);
+      try {
+        await addAuditLogEntry({
+          toolId: "keyboard-shortcut",
+          command: `keyboard-shortcut:${name}`,
+          timestamp: Date.now(),
+        });
+      } catch (error) {
+        console.error(
+          "Failed to add audit log entry for keyboard shortcut:",
+          error
+        );
+      }
+    } catch (error) {
+      console.error("Failed to handle keyboard shortcut command:", error);
     }
   }
 
@@ -1356,29 +1939,37 @@ export class MessageHandler {
     try {
       // Get all commands defined in the extension
       const commands = await browser.commands.getAll();
-      
+
       // Also get our tracked shortcuts from storage
       const storage = await browser.storage.local.get("registeredShortcuts");
-      const registeredShortcuts = storage.registeredShortcuts || {};
-      
-      const shortcuts = commands.map(cmd => ({
-        name: cmd.name || "",
-        shortcut: cmd.shortcut || "",
-        description: cmd.description || ""
-      }));
-      
-      // Add any pending shortcuts from storage that aren't in the commands list
+      const registeredShortcuts: Record<string, StoredShortcutEntry> =
+        storage.registeredShortcuts || {};
+
+      // Only active entries assigned to a manifest slot are registered
+      // shortcuts; unassigned manifest placeholders and legacy pending entries
+      // are excluded.
+      const shortcuts: Array<{
+        name: string;
+        shortcut: string;
+        description: string;
+      }> = [];
       for (const [name, info] of Object.entries(registeredShortcuts)) {
-        const shortcutInfo = info as { shortcut: string; description: string; pending?: boolean };
-        if (!shortcuts.find(s => s.name === name)) {
-          shortcuts.push({
-            name,
-            shortcut: shortcutInfo.shortcut,
-            description: shortcutInfo.description + (shortcutInfo.pending ? " (pending - requires manifest update)" : "")
-          });
+        if (!info || typeof info.slot !== "string" || !info.slot || info.pending) {
+          continue;
         }
+        const command = commands.find((cmd) => cmd.name === info.slot);
+        shortcuts.push({
+          name,
+          shortcut: command?.shortcut || info.shortcut || "",
+          // Prefer the caller's stored description, including an empty string
+          // when the caller omitted it, over the generic manifest description.
+          description:
+            typeof info.description === "string"
+              ? info.description
+              : command?.description || "",
+        });
       }
-      
+
       await this.client.sendResourceToServer({
         resource: "list-registered-shortcuts-result",
         correlationId,
@@ -1910,52 +2501,11 @@ export class MessageHandler {
   // ML API Implementation
   // ============================================
 
-  private cachedFirefoxVersion: number | null = null;
-
-  /**
-   * Check if Firefox version is >= 133 (required for ML API)
-   * @returns The Firefox version number, or null if unable to determine
-   */
-  private async checkFirefoxVersion(): Promise<number | null> {
-    if (this.cachedFirefoxVersion !== null) {
-      return this.cachedFirefoxVersion;
-    }
-
-    try {
-      const browserInfo = await browser.runtime.getBrowserInfo();
-      // Parse version like "133.0" to get 133
-      const versionMatch = browserInfo.version.match(/^(\d+)/);
-      if (versionMatch) {
-        this.cachedFirefoxVersion = parseInt(versionMatch[1], 10);
-        return this.cachedFirefoxVersion;
-      }
-    } catch (error) {
-      console.error("Failed to get Firefox version:", error);
-    }
-    return null;
-  }
-
-  /**
-   * Check if ML API is available (Firefox 133+)
-   */
-  private async checkMlApiAvailable(): Promise<void> {
-    const version = await this.checkFirefoxVersion();
-    if (version === null) {
-      throw new Error("Unable to determine Firefox version. ML API requires Firefox 133 or later.");
-    }
-    if (version < 133) {
-      throw new Error(`Firefox ML API requires Firefox 133 or later. Current version: ${version}`);
-    }
-  }
-
   private async summarizePage(
     correlationId: string,
     tabId: number,
     maxLength?: number
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
-
     // Get tab content
     const tab = await browser.tabs.get(tabId);
     if (tab.url && (await isDomainInDenyList(tab.url))) {
@@ -1987,24 +2537,30 @@ export class MessageHandler {
       return;
     }
 
-    let summary: string;
+    // Schema/docs default maxLength to 500; apply it to both ML and fallback
+    // summaries so neither path can return an unbounded summary.
+    const effectiveMaxLength =
+      typeof maxLength === "number" && Number.isFinite(maxLength) && maxLength > 0
+        ? maxLength
+        : 500;
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.summarizeText === "function") {
-      try {
-        const options: any = {};
-        if (maxLength) {
-          options.maxLength = maxLength;
+    let summary: string | null = null;
+
+    // Try to use Firefox trial ML API when available and permitted,
+    // otherwise fall back to simple extraction.
+    const trialMl = await this.ensureTrialMlEngine("summarization");
+    if (trialMl) {
+      const result = await this.runTrialMlEngine(trialMl, { args: [pageText] });
+      if (result !== null) {
+        summary = this.extractTrialMlSummary(result);
+        if (summary) {
+          summary = this.limitSummaryToMaxLength(summary, effectiveMaxLength);
         }
-        summary = await (browser as any).ml.summarizeText(pageText, options);
-      } catch (mlError) {
-        console.error("ML summarizeText failed, using fallback:", mlError);
-        // Fallback: extract first few paragraphs
-        summary = this.fallbackSummarize(pageText, maxLength || 500);
       }
-    } else {
+    }
+    if (!summary) {
       // Fallback: use simple extraction
-      summary = this.fallbackSummarize(pageText, maxLength || 500);
+      summary = this.fallbackSummarize(pageText, effectiveMaxLength);
     }
 
     await this.client.sendResourceToServer({
@@ -2019,18 +2575,88 @@ export class MessageHandler {
    * Fallback summarization using text extraction
    */
   private fallbackSummarize(text: string, maxLength: number): string {
-    // Split into sentences and take first few until we reach maxLength
-    const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 0);
-    let summary = "";
+    return this.limitSummaryToMaxLength(text, maxLength);
+  }
+
+  /**
+   * Limit a summary to `maxLength` characters. Text that already fits is
+   * returned unchanged so punctuation (decimals, domains, quotes, ellipses) is
+   * never rewritten. When trimming, sentences split only at real boundaries
+   * (punctuation followed by whitespace, outside quotes) and keep their
+   * original punctuation; kept sentences are joined with single spaces. Whole
+   * sentences are kept only while the joined text fits the budget; if the first
+   * sentence alone exceeds the budget, the original text is hard-truncated to
+   * `maxLength` characters.
+   */
+  private limitSummaryToMaxLength(text: string, maxLength: number): string {
+    const budget = Math.floor(maxLength);
+    if (!Number.isFinite(budget) || budget <= 0) {
+      return "";
+    }
+    if (text.length <= budget) {
+      return text;
+    }
+
+    const sentences: string[] = [];
+    // Quote protection only makes sense when quotes are balanced overall; an
+    // unmatched opening quote would otherwise suppress every later boundary.
+    const straightQuotes = (text.match(/"/g) || []).length;
+    const openCurlyQuotes = (text.match(/\u201c/g) || []).length;
+    const closeCurlyQuotes = (text.match(/\u201d/g) || []).length;
+    const quotesBalanced =
+      straightQuotes % 2 === 0 && openCurlyQuotes === closeCurlyQuotes;
+    let start = 0;
+    let inQuote = false;
+    let i = 0;
+    while (i < text.length) {
+      const ch = text[i];
+      if (quotesBalanced) {
+        if (ch === '"') {
+          inQuote = !inQuote;
+        } else if (ch === "\u201c") {
+          inQuote = true;
+        } else if (ch === "\u201d") {
+          inQuote = false;
+        }
+      }
+      if ((!quotesBalanced || !inQuote) && (ch === "." || ch === "!" || ch === "?")) {
+        let end = i + 1;
+        while (end < text.length && /[.!?]/.test(text[end])) {
+          end++;
+        }
+        if (end < text.length && /\s/.test(text[end])) {
+          const segment = text.slice(start, end).trim();
+          if (segment.length > 0) {
+            sentences.push(segment);
+          }
+          start = end;
+        }
+        i = end;
+        continue;
+      }
+      i++;
+    }
+    const tail = text.slice(start).trim();
+    if (tail.length > 0) {
+      sentences.push(tail);
+    }
+
+    const kept: string[] = [];
     for (const sentence of sentences) {
-      const trimmed = sentence.trim();
-      if (summary.length + trimmed.length + 1 <= maxLength) {
-        summary += (summary ? ". " : "") + trimmed;
+      // Reconstruct with the actual single-space separator so the fit check
+      // matches the returned string length exactly.
+      const candidate =
+        kept.length === 0 ? sentence : `${kept.join(" ")} ${sentence}`;
+      if (candidate.length <= budget) {
+        kept.push(sentence);
       } else {
         break;
       }
     }
-    return summary + ".";
+    if (kept.length > 0) {
+      return kept.join(" ");
+    }
+    return text.slice(0, budget);
   }
 
   private async classifyText(
@@ -2038,26 +2664,24 @@ export class MessageHandler {
     text: string,
     categories: string[]
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
-
-    let results: { category: string; confidence: number }[];
+    let results: { category: string; confidence: number }[] | null = null;
     let category: string;
     let confidence: number;
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.classifyText === "function") {
-      try {
-        const mlResults = await (browser as any).ml.classifyText(text, categories);
-        results = mlResults.map((r: any) => ({
-          category: r.category,
-          confidence: r.confidence,
-        }));
-      } catch (mlError) {
-        console.error("ML classifyText failed, using fallback:", mlError);
-        results = this.fallbackClassify(text, categories);
+    // Try to use Firefox trial ML API when available and permitted
+    const trialMl = await this.ensureTrialMlEngine("zero-shot-classification");
+    if (trialMl) {
+      const mlResults = await this.runTrialMlEngine(trialMl, {
+        args: [text, categories],
+      });
+      if (mlResults !== null) {
+        results = this.normalizeTrialMlClassifications(
+          mlResults,
+          categories
+        );
       }
-    } else {
+    }
+    if (!results) {
       // Fallback: keyword-based classification
       results = this.fallbackClassify(text, categories);
     }
@@ -2123,25 +2747,28 @@ export class MessageHandler {
     context: string,
     question: string
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
-
-    let answer: string;
+    let answer: string | null = null;
     let confidence: number | undefined;
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.answerQuestion === "function") {
-      try {
-        const result = await (browser as any).ml.answerQuestion(context, question);
-        answer = result.answer;
-        confidence = result.confidence;
-      } catch (mlError) {
-        console.error("ML answerQuestion failed:", mlError);
-        throw new Error("ML answer-question feature is not available in this Firefox build. Firefox 133+ with ML API support required.");
+    // Try to use Firefox trial ML API when available and permitted
+    const trialMl = await this.ensureTrialMlEngine("question-answering");
+    if (trialMl) {
+      // Transformers.js question-answering pipeline signature: (question, context)
+      const result = await this.runTrialMlEngine(trialMl, {
+        args: [question, context],
+      });
+      if (result !== null) {
+        const normalized = this.normalizeTrialMlAnswer(result);
+        if (normalized) {
+          answer = normalized.answer;
+          confidence = normalized.confidence;
+        }
       }
-    } else {
-      // No fallback - ML API required for Q&A
-      throw new Error("ML answer-question feature requires Firefox 133+ with ML API support. The ML API is not available in this Firefox build.");
+    }
+    if (!answer) {
+      // Fallback: simple context keyword extraction
+      answer = this.fallbackAnswerQuestion(context, question);
+      confidence = undefined;
     }
 
     await this.client.sendResourceToServer({
@@ -2152,30 +2779,57 @@ export class MessageHandler {
     });
   }
 
+  /**
+   * Fallback question answering using simple context matching.
+   */
+  private fallbackAnswerQuestion(context: string, question: string): string {
+    const questionLower = question.toLowerCase();
+    const sentences = context
+      .replace(/\s+/g, " ")
+      .split(/[.!?]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    // Try to find sentences that mention keywords from the question
+    const questionWords = questionLower
+      .split(/\W+/)
+      .filter(w => w.length > 2);
+
+    // Only take a sentence when it matches at least one question keyword, so
+    // the "unable to determine" branch below stays reachable.
+    let bestSentence = "";
+    let bestScore = 0;
+    for (const sentence of sentences) {
+      const sentenceLower = sentence.toLowerCase();
+      const score = questionWords.reduce((acc, word) => acc + (sentenceLower.includes(word) ? 1 : 0), 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestSentence = sentence;
+      }
+    }
+
+    if (!bestSentence) {
+      return "Unable to determine an answer from the provided context.";
+    }
+    return bestSentence;
+  }
+
   private async extractEntities(
     correlationId: string,
     text: string,
     entityTypes?: string[]
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
+    let entities: Array<{ text: string; type: string; confidence?: number }> | null = null;
 
-    let entities: Array<{ text: string; type: string; confidence?: number }>;
-
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.extractEntities === "function") {
-      try {
-        const mlEntities = await (browser as any).ml.extractEntities(text, entityTypes);
-        entities = mlEntities.map((e: any) => ({
-          text: e.text,
-          type: e.type,
-          confidence: e.confidence,
-        }));
-      } catch (mlError) {
-        console.error("ML extractEntities failed, using fallback:", mlError);
-        entities = this.fallbackExtractEntities(text, entityTypes);
+    // Try to use Firefox trial ML API when available and permitted
+    const trialMl = await this.ensureTrialMlEngine("token-classification");
+    if (trialMl) {
+      const result = await this.runTrialMlEngine(trialMl, { args: [text] });
+      if (result !== null) {
+        entities = this.normalizeTrialMlEntities(result, entityTypes);
       }
-    } else {
+    }
+    if (!entities) {
       // Fallback: regex-based entity extraction
       entities = this.fallbackExtractEntities(text, entityTypes);
     }
@@ -2233,40 +2887,71 @@ export class MessageHandler {
     targetLanguage: string,
     sourceLanguage?: string
   ): Promise<void> {
-    // Check Firefox version for ML API
-    await this.checkMlApiAvailable();
+    let translatedText: string | null = null;
 
-    let translatedText: string;
-    let detectedSourceLanguage = sourceLanguage || "auto";
+    // m2m100 expects 2-letter language codes. Validate before creating the
+    // engine so invalid codes fall back without touching trial.ml, then
+    // normalize accepted codes to lowercase.
+    const languageCode = /^[A-Za-z]{2}$/;
+    const normalizedTarget =
+      typeof targetLanguage === "string" ? targetLanguage.trim() : "";
+    const normalizedSource =
+      typeof sourceLanguage === "string" ? sourceLanguage.trim() : undefined;
+    const loweredTarget = normalizedTarget.toLowerCase();
+    const loweredSource = normalizedSource?.toLowerCase();
+    const sourceIsAuto =
+      !loweredSource ||
+      loweredSource === "auto" ||
+      loweredSource === "detect";
+    const targetValid = languageCode.test(normalizedTarget);
+    const sourceValid =
+      sourceIsAuto ||
+      (normalizedSource !== undefined && languageCode.test(normalizedSource));
 
-    // Try to use Firefox ML API if available
-    if (typeof (browser as any).ml?.translate === "function") {
-      try {
-        const options: any = {
-          from: sourceLanguage || "auto",
-          to: targetLanguage,
-        };
-        const result = await (browser as any).ml.translate(text, options);
-        translatedText = result.translatedText;
-        if (result.detectedLanguage) {
-          detectedSourceLanguage = result.detectedLanguage;
+    if (targetValid && sourceValid) {
+      // Try to use Firefox trial ML API when available and permitted
+      const trialMl = await this.ensureTrialMlEngine("translation", {
+        modelHub: "huggingface",
+        modelId: "Xenova/m2m100_418M",
+        dtype: "q8",
+      });
+      if (trialMl) {
+        const options: TrialMlRunOptions = { tgt_lang: loweredTarget };
+        if (!sourceIsAuto && loweredSource) {
+          options.src_lang = loweredSource;
         }
-      } catch (mlError) {
-        console.error("ML translate failed:", mlError);
-        throw new Error("ML translate-text feature is not available in this Firefox build. Firefox 133+ with ML API support required.");
+        const result = await this.runTrialMlEngine(trialMl, {
+          args: [text],
+          options,
+        });
+        if (result !== null) {
+          translatedText = this.extractTrialMlTranslation(result);
+        }
       }
-    } else {
-      // No fallback - ML API required for translation
-      throw new Error("ML translate-text feature requires Firefox 133+ with ML API support. The ML API is not available in this Firefox build.");
+    }
+    if (!translatedText) {
+      // Fallback: simple passthrough indicating no translation available
+      translatedText = this.fallbackTranslate(
+        text,
+        sourceLanguage,
+        targetLanguage
+      );
     }
 
     await this.client.sendResourceToServer({
       resource: "text-translated",
       correlationId,
       translatedText,
-      sourceLanguage: detectedSourceLanguage,
-      targetLanguage,
+      sourceLanguage: loweredSource || "auto",
+      targetLanguage: targetValid ? loweredTarget : targetLanguage,
     });
+  }
+
+  /**
+   * Fallback translation that returns the original text with a note.
+   */
+  private fallbackTranslate(text: string, sourceLanguage?: string, targetLanguage?: string): string {
+    return `[Translation unavailable - trial ML engine not accessible] ${text}`;
   }
 
   // ============================================

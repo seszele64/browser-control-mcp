@@ -425,17 +425,38 @@ mcpServer.tool(
     description: z.string().optional().describe("Description of what the shortcut does"),
   },
   async ({ name, shortcut, description }) => {
-    const result = await browserApi.registerKeyboardShortcut(name, shortcut, description);
-    return {
-      content: [
-        {
-          type: "text",
-          text: result.success
-            ? `Registered keyboard shortcut "${name}" with keys "${shortcut}"`
-            : `Failed to register keyboard shortcut "${name}"`,
-        },
-      ],
-    };
+    try {
+      const result = await browserApi.registerKeyboardShortcut(name, shortcut, description);
+      if (result.success) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Registered keyboard shortcut "${result.name}" with keys "${result.shortcut}"`,
+            },
+          ],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Failed to register keyboard shortcut "${result.name}": ${result.error ?? "Unknown error"}`,
+          },
+        ],
+        isError: true,
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+          },
+        ],
+        isError: true,
+      };
+    }
   }
 );
 
@@ -444,18 +465,30 @@ mcpServer.tool(
   "List all registered global keyboard shortcuts",
   {},
   async () => {
-    const shortcuts = await browserApi.listRegisteredShortcuts();
-    if (shortcuts.length === 0) {
+    try {
+      const shortcuts = await browserApi.listRegisteredShortcuts();
+      if (shortcuts.length === 0) {
+        return {
+          content: [{ type: "text", text: "No registered shortcuts found" }],
+        };
+      }
       return {
-        content: [{ type: "text", text: "No registered shortcuts found" }],
+        content: shortcuts.map((s) => ({
+          type: "text" as const,
+          text: `${s.name}: ${s.shortcut}${s.description ? ` - ${s.description}` : ""}`,
+        })),
+      };
+    } catch (error: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Error: ${error.message || error}`,
+          },
+        ],
+        isError: true,
       };
     }
-    return {
-      content: shortcuts.map((s) => ({
-        type: "text" as const,
-        text: `${s.name}: ${s.shortcut}${s.description ? ` - ${s.description}` : ""}`,
-      })),
-    };
   }
 );
 
@@ -806,7 +839,7 @@ mcpServer.tool(
 
 mcpServer.tool(
   "ml-summarize-page",
-  "Summarize web page content using Firefox's local ML API (Firefox 133+). This uses on-device AI to generate a summary of the page content.",
+  "Summarize web page content using Firefox's local ML API (Firefox 134+). This uses on-device AI to generate a summary of the page content.",
   {
     tabId: z.number().describe("The ID of the tab to summarize"),
     maxLength: z.number().min(10).max(500).optional().describe("Maximum length of summary (default: 500 characters)"),
@@ -838,7 +871,7 @@ mcpServer.tool(
 
 mcpServer.tool(
   "ml-classify-text",
-  "Classify text into categories using Firefox's local ML API (Firefox 133+). Uses on-device AI for text classification.",
+  "Classify text into categories using Firefox's local ML API (Firefox 134+). Uses on-device AI for text classification.",
   {
     text: z.string().describe("The text to classify"),
     categories: z.array(z.string()).min(2).describe("List of categories to classify into (minimum 2)"),
@@ -874,7 +907,7 @@ mcpServer.tool(
 
 mcpServer.tool(
   "ml-answer-question",
-  "Answer a question based on context using Firefox's local ML API (Firefox 133+). Uses on-device AI for question answering.",
+  "Answer a question based on context using Firefox's local ML API (Firefox 134+). Uses on-device AI for question answering.",
   {
     context: z.string().describe("The context text to base the answer on"),
     question: z.string().describe("The question to answer"),
@@ -907,10 +940,10 @@ mcpServer.tool(
 
 mcpServer.tool(
   "ml-extract-entities",
-  "Extract named entities from text using Firefox's local ML API (Firefox 133+). Supports person, location, organization, date, and email entity types.",
+  "Extract named entities from text using Firefox's local ML API (Firefox 134+). The ML token-classification model emits person, location, organization, and miscellaneous entities. Dates and emails are produced only by the heuristic fallback when ML is unavailable; with an ML engine active, requesting only unsupported entity types returns an empty list.",
   {
     text: z.string().describe("The text to extract entities from"),
-    entityTypes: z.array(z.enum(["person", "location", "organization", "date", "email"])).optional().describe("Types of entities to extract"),
+    entityTypes: z.array(z.enum(["person", "location", "organization", "miscellaneous", "date", "email"])).optional().describe("Types of entities to extract. The ML model supports person, location, organization, and miscellaneous; date and email are only produced by the heuristic fallback when ML is unavailable (with an active ML engine, requesting only date/email returns an empty list)"),
   },
   async ({ text, entityTypes }) => {
     try {
@@ -960,11 +993,11 @@ mcpServer.tool(
 
 mcpServer.tool(
   "ml-translate-text",
-  "Translate text using Firefox's local ML API (Firefox 133+). Uses on-device AI for translation.",
+  "Translate text using Firefox's local ML API (Firefox 134+). Uses on-device AI for translation.",
   {
     text: z.string().describe("The text to translate"),
-    targetLanguage: z.string().length(2).describe("Target language code (2-character ISO 639-1 code, e.g., 'es', 'fr', 'de')"),
-    sourceLanguage: z.string().length(2).optional().describe("Source language code (2-character ISO 639-1 code, leave empty for auto-detect)"),
+    targetLanguage: z.string().length(2).describe("Target language code (2-letter m2m100 language code, e.g., 'es', 'fr', 'de')"),
+    sourceLanguage: z.string().length(2).optional().describe("Source language code (2-letter m2m100 language code, e.g., 'en', 'fr', 'de'; omit this field for auto-detect)"),
   },
   async ({ text, targetLanguage, sourceLanguage }) => {
     try {
